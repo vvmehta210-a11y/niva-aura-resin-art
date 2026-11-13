@@ -9,7 +9,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/theme.css">
 </head>
 
 <body>
@@ -37,23 +40,28 @@
 
     <!-- Navigation Bar -->
     <nav>
-        <a href="index.html" class="active">🏠 Home</a>
-        <a href="products.html">🛍️ Products</a>
-        <a href="gallery.html">🖼️ Gallery</a>
-        <a href="about.html">ℹ️ About Studio</a>
-        <a href="contact.html">📞 Contact & Custom</a>
-        <a href="wishlist.html">❤️ Wishlist</a>
-        <a href="checkout.html">💳 Checkout</a>
+        <a href="index.html" class="active"><i class="bi bi-house-door"></i> Home</a>
+        <a href="products.html"><i class="bi bi-bag"></i> Products</a>
+        <a href="gallery.html"><i class="bi bi-images"></i> Gallery</a>
+        <a href="about.html"><i class="bi bi-stars"></i> About Studio</a>
+        <a href="contact.html"><i class="bi bi-chat-heart"></i> Contact &amp; Custom</a>
+        <a href="wishlist.html"><i class="bi bi-heart"></i> Wishlist</a>
+        <a href="checkout.html"><i class="bi bi-credit-card"></i> Checkout</a>
     </nav>
 
-    <!-- Hero Banner (As Shown in Screenshot) -->
+    <!-- Hero Banner -->
     <section class="hero-section">
-        <span class="hero-subtitle">HANDMADE RESIN CREATIONS</span>
-        <h1>Niva Aura Resin Art</h1>
-        <p>Infusing liquid resin, natural minerals, and 24K gold accents into timeless bespoke decor for home & office.</p>
+        <span class="hero-subtitle"><i class="bi bi-stars"></i> HANDMADE RESIN CREATIONS</span>
+        <h1>Niva Aura <span class="text-gradient-gold">Resin Art</span></h1>
+        <p>Infusing liquid resin, natural minerals, and 24K gold accents into timeless bespoke decor for home &amp; office.</p>
         <div class="hero-actions">
-            <a href="#products-section" class="btn-primary">Explore Products</a>
-            <a href="contact.html" class="btn-secondary">Request Custom Piece</a>
+            <a href="#products-section" class="btn-primary"><i class="bi bi-grid"></i>Explore Products</a>
+            <a href="contact.html" class="btn-secondary"><i class="bi bi-brush"></i>Request Custom Piece</a>
+        </div>
+        <div class="hero-chips d-flex flex-wrap justify-content-center gap-2 gap-md-3">
+            <span class="hero-chip"><i class="bi bi-hand-index-thumb"></i> 100% Handmade</span>
+            <span class="hero-chip"><i class="bi bi-gem"></i> Gold &amp; Mineral Accents</span>
+            <span class="hero-chip"><i class="bi bi-geo-alt"></i> Crafted in Ahmedabad</span>
         </div>
     </section>
 
@@ -129,6 +137,40 @@
         </div>
     </div>
 
+    <!-- Why Niva Aura (Bootstrap grid) -->
+    <section class="features-strip container reveal" aria-label="Why choose Niva Aura">
+        <div class="row g-3 g-md-4">
+            <div class="col-6 col-lg-3">
+                <div class="feature-card">
+                    <div class="feature-icon"><i class="bi bi-brush"></i></div>
+                    <h3>Poured by Hand</h3>
+                    <p>Every piece is individually crafted, so no two are alike.</p>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="feature-card">
+                    <div class="feature-icon"><i class="bi bi-palette"></i></div>
+                    <h3>Fully Customisable</h3>
+                    <p>Choose colours, names, sizes and inclusions.</p>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="feature-card">
+                    <div class="feature-icon"><i class="bi bi-truck"></i></div>
+                    <h3>Pan-India Delivery</h3>
+                    <p>Carefully packed to reach you safely.</p>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="feature-card">
+                    <div class="feature-icon"><i class="bi bi-shield-check"></i></div>
+                    <h3>Secure Checkout</h3>
+                    <p>Pay safely with your preferred method.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <!-- Customer Reviews Section -->
     <section class="reviews-section">
         <div class="section-header" style="margin-top:0;">
@@ -136,6 +178,24 @@
             <p>What our clients say about Niva Aura resin craftsmanship</p>
         </div>
         <div id="reviews" class="reviews-grid"></div>
+    </section>
+
+    <!-- Newsletter / Custom CTA -->
+    <section class="cta-band reveal">
+        <div class="cta-inner row align-items-center g-4">
+            <div class="col-lg-6">
+                <span class="hero-subtitle"><i class="bi bi-envelope-heart"></i> STAY IN THE LOOP</span>
+                <h2>Have a vision? Let&rsquo;s pour it in resin.</h2>
+                <p>Get first access to new drops, festive collections and custom-order slots.</p>
+            </div>
+            <div class="col-lg-6">
+                <form id="newsletterForm" class="input-group input-group-lg cta-form">
+                    <input type="email" id="newsletterEmail" class="form-control" placeholder="Enter your email" aria-label="Email address" required>
+                    <button class="btn btn-gold" type="submit" id="newsletterBtn"><i class="bi bi-send-fill me-1"></i> Subscribe</button>
+                </form>
+                <small class="cta-note">No spam &mdash; just beautiful resin, occasionally.</small>
+            </div>
+        </div>
     </section>
 
     <!-- Footer -->
@@ -168,6 +228,12 @@
                 <p>📧 Email: nivaaura@gmail.com</p>
                 <p>📞 Phone: +91 98765 43210</p>
                 <p>📍 Ahmedabad, Gujarat, India</p>
+                <div class="footer-social">
+                    <a href="#" aria-label="Instagram"><i class="bi bi-instagram"></i></a>
+                    <a href="#" aria-label="WhatsApp"><i class="bi bi-whatsapp"></i></a>
+                    <a href="#" aria-label="Facebook"><i class="bi bi-facebook"></i></a>
+                    <a href="#" aria-label="Pinterest"><i class="bi bi-pinterest"></i></a>
+                </div>
             </div>
         </div>
         <div class="footer-bottom">
@@ -176,6 +242,8 @@
     </footer>
 
     <script src="script.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
+<script src="ui.js" defer></script>
 </body>
 
 </html>

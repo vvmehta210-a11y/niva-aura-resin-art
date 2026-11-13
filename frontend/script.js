@@ -9,6 +9,8 @@ const DEFAULT_PRODUCTS = [
         rating: 4.9,
         reviewsCount: 28,
         badge: "Best Seller",
+        stock: 3,
+        stockStatus: "Only few left",
         description: "Handcrafted 14-inch circular wall clock featuring multi-layer deep ocean resin waves with gold Roman numerals and high-torque silent sweep mechanism.",
         specs: [
             "Material: Premium Epoxy Resin & MDF",
@@ -18,8 +20,7 @@ const DEFAULT_PRODUCTS = [
             "Accents: Hand-applied 24K Gold Foil"
         ],
         images: [
-            "images/resin_wall_clock.png",
-            "images/resin-bg.jpg"
+            "images/resin_wall_clock.png"
         ]
     },
     {
@@ -30,6 +31,8 @@ const DEFAULT_PRODUCTS = [
         rating: 4.8,
         reviewsCount: 19,
         badge: "Handcrafted",
+        stock: 12,
+        stockStatus: "In Stock",
         description: "Set of 4 hexagonal crystal-clear resin coasters containing real preserved wildflowers, gold leaf edges, and non-slip protective backing.",
         specs: [
             "Includes: Set of 4 Coasters + Wooden Holder",
@@ -38,8 +41,7 @@ const DEFAULT_PRODUCTS = [
             "Safe: Non-toxic Food Grade Resin"
         ],
         images: [
-            "images/resin_coasters.png",
-            "images/resin-bg.jpg"
+            "images/resin_coasters.png"
         ]
     },
     {
@@ -50,6 +52,8 @@ const DEFAULT_PRODUCTS = [
         rating: 5.0,
         reviewsCount: 14,
         badge: "Luxury Edition",
+        stock: 2,
+        stockStatus: "Only 2 left",
         description: "Luxury designer countertop wash basin cast from deep emerald green liquid resin with floating gold flakes and scratch-resistant glaze.",
         specs: [
             "Dimensions: 16 x 16 x 5.5 inches",
@@ -58,8 +62,7 @@ const DEFAULT_PRODUCTS = [
             "Warranty: 5 Years Surface Coating"
         ],
         images: [
-            "images/resin_wash_basin.png",
-            "images/resin-bg.jpg"
+            "images/resin_wash_basin.png"
         ]
     },
     {
@@ -78,8 +81,7 @@ const DEFAULT_PRODUCTS = [
             "Durability: Non-yellowing Crystal Resin"
         ],
         images: [
-            "images/resin_keychain.png",
-            "images/resin-bg.jpg"
+            "images/resin_keychain.png"
         ]
     },
     {
@@ -90,6 +92,8 @@ const DEFAULT_PRODUCTS = [
         rating: 4.9,
         reviewsCount: 22,
         badge: "Custom Made",
+        stock: 4,
+        stockStatus: "Only few left",
         description: "Premium executive desk nameplate with deep sapphire resin waves, custom laser-etched gold acrylic lettering, and solid mahogany base.",
         specs: [
             "Dimensions: 10 x 3 x 2.5 inches",
@@ -98,8 +102,7 @@ const DEFAULT_PRODUCTS = [
             "Finish: High Polish Gloss Resin"
         ],
         images: [
-            "images/resin_nameplate.png",
-            "images/resin-bg.jpg"
+            "images/resin_nameplate.png"
         ]
     },
     {
@@ -118,7 +121,6 @@ const DEFAULT_PRODUCTS = [
             "Authenticity: Hand-signed by Artist"
         ],
         images: [
-            "images/resin_wall_clock.png",
             "images/resin-bg.jpg"
         ]
     }
@@ -149,6 +151,8 @@ function getCombinedProducts() {
         rating: cp.rating || 5.0,
         reviewsCount: cp.reviewsCount || 10,
         badge: cp.badge || "New Arrival",
+        stock: cp.stock !== undefined ? Number(cp.stock) : 3,
+        stockStatus: cp.stockStatus || "Only few left",
         description: cp.description || "Handcrafted bespoke epoxy resin creation by Niva Aura Resin Studio.",
         specs: cp.specs || ["Material: Premium Epoxy Resin", "Finish: High Gloss Crystal Clear"],
         images: (cp.images && cp.images.length > 0) ? cp.images : ["images/resin_wall_clock.png"]
@@ -203,6 +207,13 @@ function renderProducts(productsList) {
         const ratingVal = product.rating || 5;
         const stars = "★".repeat(Math.floor(ratingVal)) + "☆".repeat(5 - Math.floor(ratingVal));
 
+        const stockCount = product.stock !== undefined ? product.stock : 3;
+        const stockStatus = product.stockStatus || (stockCount <= 3 ? "Only few left" : "In Stock");
+        const isLow = stockStatus.toLowerCase().includes("few") || stockStatus.toLowerCase().includes("1 left") || stockStatus.toLowerCase().includes("2 left") || (stockCount > 0 && stockCount <= 3);
+        const isOut = stockStatus.toLowerCase().includes("out") || stockCount === 0;
+        const stockCls = isOut ? "stock-out" : (isLow ? "stock-low" : "stock-in");
+        const stockLabel = isOut ? "⚠️ Out of Stock" : (isLow ? `🔥 Only ${stockCount > 0 ? stockCount : 'few'} left in stock!` : `✓ In Stock (${stockCount} available)`);
+
         html += `
         <div class="product-card">
             ${product.badge ? `<div class="product-badge">${product.badge}</div>` : ''}
@@ -215,7 +226,10 @@ function renderProducts(productsList) {
                 </div>
             </div>
             <div class="product-info">
-                <div class="product-category">${product.category || 'Resin Art'}</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                    <div class="product-category">${product.category || 'Resin Art'}</div>
+                    <span class="product-stock-tag ${stockCls}">${stockLabel}</span>
+                </div>
                 <h3 class="product-title" onclick="openImageModal('${product.id}')" style="cursor:pointer;">${product.name}</h3>
                 <div class="product-rating">
                     ${stars} <span>(${ratingVal})</span>
@@ -329,7 +343,9 @@ function openImageModal(productId) {
 
     const thumbsContainer = document.getElementById("modalThumbnails");
     if (thumbsContainer) {
-        thumbsContainer.innerHTML = (product.images || [mainImg.src]).map((img, idx) => `
+        const imgs = product.images || [mainImg.src];
+        thumbsContainer.style.display = imgs.length > 1 ? "" : "none";
+        thumbsContainer.innerHTML = imgs.map((img, idx) => `
             <img src="${img}" class="lightbox-thumb ${idx === 0 ? 'active' : ''}" onclick="switchModalImage(${idx})" alt="Thumbnail ${idx + 1}">
         `).join("");
     }

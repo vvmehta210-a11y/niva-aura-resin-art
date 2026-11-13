@@ -1022,3 +1022,35 @@ footer {
         flex-wrap: wrap;
     }
 }
+
+/* Product Stock Badges */
+.product-stock-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 12px;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    display: inline-block;
+}
+.product-stock-tag.stock-low {
+    background: #FEF2F2;
+    color: #DC2626;
+    border: 1px solid #FECACA;
+    animation: pulseStock 2.2s infinite;
+}
+@keyframes pulseStock {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.8; }
+}
+.product-stock-tag.stock-in {
+    background: #F0FDF4;
+    color: #16A34A;
+    border: 1px solid #BBF7D0;
+}
+.product-stock-tag.stock-out {
+    background: #F1F5F9;
+    color: #64748B;
+    border: 1px solid #CBD5E1;
+}
+

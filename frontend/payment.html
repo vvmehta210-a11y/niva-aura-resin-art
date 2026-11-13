@@ -110,7 +110,6 @@
         .py-addr-change { font-size:12px; color:var(--rose); text-decoration:none; margin-left:8px; font-weight:700; }
 
         /* ──── COUPONS ──── */
-        .py-coupon-section {}
         .py-available-coupons { display:grid; gap:10px; margin-bottom:16px; }
         .py-coupon-chip {
             display:flex; align-items:center; justify-content:space-between;
@@ -223,7 +222,6 @@
         .py-secure-note { font-size:11px; color:var(--muted); margin-top:10px; display:flex; align-items:center; justify-content:center; gap:5px; }
 
         /* ──── CARD PAYMENT ──── */
-        .py-card-form {}
         .py-form-group { margin-bottom:14px; }
         .py-form-group label { display:block; font-size:12px; font-weight:700; color:#374151; margin-bottom:6px; }
         .py-form-group input {
@@ -1019,21 +1017,37 @@ async function placeOrder() {
             quantity:      cart.reduce((s, i) => s + i.quantity, 0)
         };
 
-        const res  = await fetch("http://localhost:5000/order", {
-            method:"POST",
-            headers:{
-                "Content-Type":"application/json",
-                "Authorization":"Bearer " + token
-            },
-            body: JSON.stringify(orderPayload)
-        });
+        let createdOrderId = "NA" + Date.now();
+        let savedToBackend = false;
 
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || "Order failed");
+        try {
+            const headers = { "Content-Type": "application/json" };
+            if (token && token.trim()) {
+                headers["Authorization"] = "Bearer " + token.trim();
+            }
+
+            const res = await fetch("http://localhost:5000/order", {
+                method: "POST",
+                headers,
+                body: JSON.stringify(orderPayload)
+            });
+
+            if (res.ok) {
+                const data = await res.json();
+                if (data && data.orderId) {
+                    createdOrderId = data.orderId;
+                }
+                savedToBackend = true;
+            } else {
+                console.warn("Backend order error status:", res.status);
+            }
+        } catch (netErr) {
+            console.warn("Backend server not reachable, saving order locally:", netErr);
+        }
 
         // Save to localStorage for success page
         localStorage.setItem("lastOrder", JSON.stringify({
-            orderId:   data.orderId || "NA" + Date.now(),
+            orderId:   createdOrderId,
             items:     cart,
             total:     grand,
             mrp:       cartMRP,
@@ -1044,16 +1058,24 @@ async function placeOrder() {
             name:      cust.name,
             mobile:    cust.mobile,
             date:      new Date().toLocaleDateString("en-IN", { day:"numeric", month:"long", year:"numeric" }),
-            deliveryEst: calculateEstimatedDelivery()
+            deliveryEst: calculateEstimatedDelivery(),
+            syncedWithServer: savedToBackend
         }));
+
+        // Keep local order history for offline/demo reference
+        try {
+            const localOrders = JSON.parse(localStorage.getItem("local_orders") || "[]");
+            localOrders.unshift({ ...orderPayload, orderId: createdOrderId, date: new Date().toISOString() });
+            localStorage.setItem("local_orders", JSON.stringify(localOrders));
+        } catch (e) {}
 
         // Clear cart
         localStorage.removeItem("cart");
         window.location.href = "success.html";
 
     } catch(err) {
-        console.error(err);
-        alert("Something went wrong: " + err.message + ". Please try again.");
+        console.error("Order processing error:", err);
+        alert("Something went wrong while processing your order: " + err.message + ". Please try again.");
         btn.disabled       = false;
         stickyBtn.disabled = false;
         btn.innerHTML = '🔒 Place Order Securely';

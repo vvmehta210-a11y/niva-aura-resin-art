@@ -1,4 +1,5 @@
-require("dotenv").config();
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, ".env") });
 const nodemailer = require("nodemailer");
 const express = require("express");
 const cors = require("cors");
@@ -6,7 +7,6 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const fs = require("fs");
 const multer = require("multer");
-const path = require("path");
 const Review = require("./models/Review");
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
@@ -104,6 +104,21 @@ const verifyUserToken = (req, res, next) => {
     } catch (err) {
         res.status(403).json({ message: "Invalid or Expired Token" });
     }
+};
+
+// Middleware to optionally verify user JWT (allows guest checkout)
+const optionalUserToken = (req, res, next) => {
+    const authHeader = req.headers["authorization"];
+    const token = authHeader && authHeader.split(" ")[1];
+    if (token && token !== "null" && token !== "undefined") {
+        try {
+            const verified = jwt.verify(token, process.env.JWT_SECRET || "JWT_SECRET");
+            req.user = verified;
+        } catch (err) {
+            // Token expired or invalid - proceed as guest
+        }
+    }
+    next();
 };
 
 // Middleware to verify admin JWT
@@ -371,7 +386,7 @@ app.get("/users", verifyAdminToken, async (req, res) => {
     }
 });
 
-app.post("/order", verifyUserToken, async (req,res)=>{
+app.post("/order", optionalUserToken, async (req,res)=>{
     console.log("ORDER RECEIVED:", req.body);
 
     try{
@@ -667,6 +682,19 @@ app.delete("/delete-product/:id", verifyAdminToken, async (req,res)=>{
     }
 });
 
+app.patch("/admin/product/:id/stock", verifyAdminToken, async (req, res) => {
+    try {
+        const { stock, stockStatus } = req.body;
+        const update = {};
+        if (stock !== undefined) update.stock = Number(stock);
+        if (stockStatus !== undefined) update.stockStatus = stockStatus;
+        const updatedProd = await Product.findByIdAndUpdate(req.params.id, update, { new: true });
+        res.json({ message: "Stock updated successfully", product: updatedProd });
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
 /* =========================
    Admin: All Orders (with filters)
 ========================= */
@@ -730,17 +758,23 @@ app.patch("/admin/order/:id/status", verifyAdminToken, async (req, res) => {
 ========================= */
 app.patch("/admin/order/:id/assign-delivery", verifyAdminToken, async (req, res) => {
     try {
-        const { deliveryBoyId } = req.body;
+        const { deliveryBoyId, status, message } = req.body;
         const db = await DeliveryBoy.findById(deliveryBoyId);
         if (!db) return res.status(404).json({ message: "Delivery boy not found" });
         const otp = Math.floor(1000 + Math.random() * 9000).toString();
+        const orderStatus = status || "Out for Delivery";
+        const vehicleDesc = db.vehicleType ? ` [${db.vehicleType}${db.vehicleNumber ? " - " + db.vehicleNumber : ""}]` : "";
         const order = await Order.findByIdAndUpdate(req.params.id, {
             deliveryBoyId: db._id,
             deliveryBoyName: db.name,
             deliveryBoyMobile: db.mobile,
             deliveryOTP: otp,
-            status: "Out for Delivery",
-            $push: { trackingHistory: { status: "Out for Delivery", message: `Assigned to ${db.name} (${db.mobile})`, updatedBy: "Admin" } }
+            status: orderStatus,
+            $push: { trackingHistory: { 
+                status: orderStatus, 
+                message: message || `Order picked up & assigned to ${db.name} (${db.mobile})${vehicleDesc}`, 
+                updatedBy: "Admin" 
+            } }
         }, { new: true });
         res.json({ message: `Order assigned to ${db.name}`, deliveryOTP: otp, order });
     } catch (err) {
@@ -855,8 +889,14 @@ app.get("/admin/delivery-boys", verifyAdminToken, async (req, res) => {
 ========================= */
 app.get("/order-track/:orderId", async (req, res) => {
     try {
-        const order = await Order.findOne({ orderId: req.params.orderId }).select(
-            "orderId status trackingHistory products product price quantity totalAmount customerName address city state pincode paymentMethod paymentStatus deliveryBoyName deliveryBoyMobile estimatedDelivery date"
+        const query = {
+            $or: [
+                { orderId: req.params.orderId },
+                ...(mongoose.isValidObjectId(req.params.orderId) ? [{ _id: req.params.orderId }] : [])
+            ]
+        };
+        const order = await Order.findOne(query).select(
+            "orderId status trackingHistory products product price quantity totalAmount customerName address city state pincode paymentMethod paymentStatus deliveryBoyName deliveryBoyMobile deliveryOTP deliveryOTPVerified estimatedDelivery date"
         );
         if (!order) return res.status(404).json({ message: "Order not found" });
         res.json(order);

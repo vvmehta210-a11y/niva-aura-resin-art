@@ -10,6 +10,22 @@ const productSchema = new mongoose.Schema({
 
     category: String,
 
+    stock: {
+        type: Number,
+        default: 5
+    },
+
+    stockStatus: {
+        type: String,
+        default: "In Stock"
+    },
+
+    badge: String,
+
+    description: String,
+
+    specs: [String],
+
     createdAt: {
         type: Date,
         default: Date.now
