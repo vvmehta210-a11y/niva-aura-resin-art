@@ -52,7 +52,11 @@ app.use(rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 100
 }));
-app.use(cors());
+app.use(cors({
+    origin: process.env.FRONTEND_URL || "*",
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
+    credentials: true
+}));
 app.use(express.json());
 const uploadDir = path.join(__dirname, "uploads");
 if (!fs.existsSync(uploadDir)) {
@@ -909,8 +913,9 @@ app.get("/order-track/:orderId", async (req, res) => {
    Start Server
 ========================= */
 
-app.listen(5000, () => {
+const PORT = process.env.PORT || 5000;
+app.listen(PORT, () => {
     console.log(
-        "Server running on port 5000"
+        `Server running on port ${PORT}`
     );
 });
