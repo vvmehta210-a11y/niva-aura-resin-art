@@ -844,7 +844,7 @@
 
                 // Also attempt backend POST if backend server is online
                 const token = localStorage.getItem("adminToken");
-                fetch("http://localhost:5000/add-product", {
+                fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/add-product", {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
@@ -899,7 +899,7 @@
             let users = [];
             try {
                 const token = localStorage.getItem("adminToken");
-                const response = await fetch("http://localhost:5000/users", {
+                const response = await fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/users", {
                     headers: { "Authorization": `Bearer ${token}` }
                 });
                 if (response.ok) users = await response.json();
@@ -932,7 +932,7 @@
             let history = [];
             try {
                 const token = localStorage.getItem("adminToken");
-                const response = await fetch("http://localhost:5000/login-history", {
+                const response = await fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/login-history", {
                     headers: { "Authorization": `Bearer ${token}` }
                 });
                 if (response.ok) history = await response.json();
@@ -1097,7 +1097,7 @@
                 tableEl.innerHTML = "<p style='color:#64748B;'>Loading…</p>";
             }
             try {
-                let url = "http://localhost:5000/admin/orders?";
+                let url = "https://disciplined-charm-production-0ca9a07f.up.railway.app/admin/orders?";
                 if (status !== "All") url += "status=" + encodeURIComponent(status) + "&";
                 if (search)          url += "search=" + encodeURIComponent(search);
                 const res  = await fetch(url, { headers:{ "Authorization":"Bearer " + token } });
@@ -1203,7 +1203,7 @@
             try {
                 // If delivery boy is selected, assign partner
                 if (dbId) {
-                    const res  = await fetch(`http://localhost:5000/admin/order/${currentEditOrderId}/assign-delivery`, {
+                    const res  = await fetch(`https://disciplined-charm-production-0ca9a07f.up.railway.app/admin/order/${currentEditOrderId}/assign-delivery`, {
                         method:"PATCH",
                         headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + token },
                         body: JSON.stringify({ deliveryBoyId: dbId, status: status, message: message })
@@ -1213,7 +1213,7 @@
                     msgEl.style.color = "#15803D";
                     msgEl.textContent = "✅ " + data.message + (data.deliveryOTP ? " · OTP: " + data.deliveryOTP : "");
                 } else {
-                    const res  = await fetch(`http://localhost:5000/admin/order/${currentEditOrderId}/status`, {
+                    const res  = await fetch(`https://disciplined-charm-production-0ca9a07f.up.railway.app/admin/order/${currentEditOrderId}/status`, {
                         method:"PATCH",
                         headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + token },
                         body: JSON.stringify({ status, message, updatedBy: "Admin" })
@@ -1237,7 +1237,7 @@
             const token = localStorage.getItem("adminToken");
             const listEl = document.getElementById("deliveryBoysList");
             try {
-                const res  = await fetch("http://localhost:5000/admin/delivery-boys", { headers:{ "Authorization":"Bearer " + token } });
+                const res  = await fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/admin/delivery-boys", { headers:{ "Authorization":"Bearer " + token } });
                 const data = await res.json();
                 if (!res.ok) { listEl.innerHTML = `<p style='color:#DC2626;'>${data.message}</p>`; return; }
                 deliveryBoysCache = data;
@@ -1270,7 +1270,7 @@
                 msgEl.style.color = "#DC2626"; msgEl.textContent = "All fields required."; return;
             }
             try {
-                const res  = await fetch("http://localhost:5000/delivery-boy/register", {
+                const res  = await fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/delivery-boy/register", {
                     method:"POST",
                     headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + token },
                     body: JSON.stringify(payload)

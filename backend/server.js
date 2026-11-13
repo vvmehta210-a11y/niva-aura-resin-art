@@ -63,6 +63,15 @@ if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
 }
 app.use("/uploads", express.static(uploadDir));
+
+// Serve frontend static files
+const frontendDir = path.join(__dirname, "../frontend");
+app.use(express.static(frontendDir));
+
+// Serve index.html for root route
+app.get("/", (req, res) => {
+    res.sendFile(path.join(frontendDir, "index.html"));
+});
 const storage = multer.diskStorage({
 
     destination: function (req, file, cb) {

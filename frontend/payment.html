@@ -825,7 +825,7 @@ async function applyCoupon() {
     if (!token) { showCouponMsg("Please log in to apply coupons.", "error"); return; }
 
     try {
-        const res = await fetch("http://localhost:5000/validate-coupon", {
+        const res = await fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/validate-coupon", {
             method:"POST",
             headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + token },
             body: JSON.stringify({ code, cartTotal: cartMRP })
@@ -1026,7 +1026,7 @@ async function placeOrder() {
                 headers["Authorization"] = "Bearer " + token.trim();
             }
 
-            const res = await fetch("http://localhost:5000/order", {
+            const res = await fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/order", {
                 method: "POST",
                 headers,
                 body: JSON.stringify(orderPayload)

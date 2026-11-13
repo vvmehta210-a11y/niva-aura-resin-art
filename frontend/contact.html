@@ -236,7 +236,7 @@
             const message = document.getElementById("message").value.trim();
 
             try {
-                const response = await fetch("http://localhost:5000/contact", {
+                const response = await fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/contact", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ name, email, message })
