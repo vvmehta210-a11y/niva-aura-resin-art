@@ -154,8 +154,8 @@ const verifyAdminToken = (req, res, next) => {
         res.status(403).json({ message: "Invalid or Expired Token" });
     }
 };
-app.get("/", (req, res) => {
-    res.send("Niva Aura Resin Art API Run");
+app.get("/api/health", (req, res) => {
+    res.json({ status: "ok", message: "Niva Aura Resin Art API is running" });
 });
 
 app.post("/upload", (req, res) => {

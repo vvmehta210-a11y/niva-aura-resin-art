@@ -261,7 +261,7 @@ async function loadProducts() {
     let allProducts = getCombinedProducts();
 
     try {
-        const response = await fetch("https://disciplined-charm-production-0ca9a07f.up.railway.app/products");
+        const response = await fetch("/products");
         if (response.ok) {
             const apiProducts = await response.json();
             if (apiProducts && apiProducts.length > 0) {

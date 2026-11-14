@@ -60,7 +60,7 @@ async function sendOTP() {
     try {
 
         const response = await fetch(
-            "https://disciplined-charm-production-0ca9a07f.up.railway.app/send-otp",
+            "/send-otp",
             {
                 method: "POST",
                 headers: {
@@ -134,7 +134,7 @@ async function verifyOTP(){
 
     const response =
     await fetch(
-    "https://disciplined-charm-production-0ca9a07f.up.railway.app/verify-otp",
+    "/verify-otp",
     {
         method:"POST",
 
@@ -217,7 +217,7 @@ async function createAccount(){
 
     const response =
     await fetch(
-    "https://disciplined-charm-production-0ca9a07f.up.railway.app/signup",
+    "/signup",
     {
 
         method:"POST",
