@@ -1,3 +1,7 @@
+const crypto = require("crypto");
+if (!globalThis.crypto) {
+    globalThis.crypto = crypto;
+}
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 const nodemailer = require("nodemailer");
