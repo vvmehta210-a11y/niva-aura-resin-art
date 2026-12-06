@@ -1,69 +1,79 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>All Users</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registered Users - Niva Aura Admin</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/admin.css">
 </head>
-<body>
+<body style="padding: 24px; background: #F6F8FA;">
+    <div style="max-width: 960px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 4px 20px rgba(0,0,0,.08);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+            <h1 style="margin:0; color:#0A3C4A;">Registered Users</h1>
+            <a href="admin.html" style="color:#0A3C4A; font-weight:700; text-decoration:none;">← Back to Admin Dashboard</a>
+        </div>
+        <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Email</th>
+                    </tr>
+                </thead>
+                <tbody id="userTable">
+                    <tr><td colspan="2">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
 
-<h1>Registered Users</h1>
-
-<table border="1">
-
-<thead>
-<tr>
-    <th>Name</th>
-    <th>Email</th>
-</tr>
-</thead>
-
-<tbody id="userTable"></tbody>
-
-</table>
-
-<script>
-
-async function loadUsers(){
-
-    const token = localStorage.getItem("adminToken");
-    try {
-        const response = await fetch("/users", {
-            headers: {
-                "Authorization": `Bearer ${token}`
-            }
-        });
-
-        if (!response.ok) {
-            console.error("Failed to load users");
-            return;
+    <script>
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
         }
 
-        const users = await response.json();
-
-        let html = "";
-
-        users.forEach(user => {
-
-            html += `
-            <tr>
-                <td>${user.name}</td>
-                <td>${user.email}</td>
-            </tr>
-            `;
-
-        });
-
-        document.getElementById(
-            "userTable"
-        ).innerHTML = html;
-    } catch (err) {
-        console.error(err);
-    }
-}
-
-loadUsers();
-
-</script>
-
+        async function loadUsers() {
+            const token = localStorage.getItem("adminToken");
+            if (!token) {
+                window.location.href = "admin-login.html";
+                return;
+            }
+            const tbody = document.getElementById("userTable");
+            try {
+                const response = await fetch("/users", {
+                    headers: { "Authorization": `Bearer ${token}` }
+                });
+                if (response.status === 401 || response.status === 403) {
+                    localStorage.removeItem("adminToken");
+                    window.location.href = "admin-login.html";
+                    return;
+                }
+                if (!response.ok) {
+                    tbody.innerHTML = '<tr><td colspan="2">Failed to load users.</td></tr>';
+                    return;
+                }
+                const users = await response.json();
+                if (!users.length) {
+                    tbody.innerHTML = '<tr><td colspan="2">No registered users yet.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = users.map(user => `
+                    <tr>
+                        <td>${escapeHtml(user.name || "Customer")}</td>
+                        <td>${escapeHtml(user.email)}</td>
+                    </tr>
+                `).join("");
+            } catch (err) {
+                tbody.innerHTML = '<tr><td colspan="2">Server unreachable.</td></tr>';
+            }
+        }
+        loadUsers();
+    </script>
 </body>
 </html>

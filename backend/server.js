@@ -135,28 +135,50 @@ async function seedDefaultProducts() {
     }
 }
 
+const dns = require("dns");
+dns.setDefaultResultOrder("ipv4first");
+
 let dbLastError = null;
-if (!process.env.MONGO_URI) {
-    dbLastError = "MONGO_URI environment variable is not set";
-    console.error("Database Error:", dbLastError);
-} else {
-    mongoose.connect(process.env.MONGO_URI, {
-        dbName: "nivaaura",
-        serverSelectionTimeoutMS: 10000
-    })
-    .then(async () => {
+async function connectDatabase() {
+    const primaryUri = process.env.MONGO_URI;
+    const localUri = process.env.LOCAL_MONGO_URI || "mongodb://127.0.0.1:27017/nivaaura";
+
+    if (!primaryUri && process.env.NODE_ENV === "production") {
+        dbLastError = "MONGO_URI environment variable is not set";
+        console.error("Database Error:", dbLastError);
+        return;
+    }
+
+    const tryConnect = async (uri, timeoutMs) => {
+        await mongoose.connect(uri, {
+            dbName: "nivaaura",
+            serverSelectionTimeoutMS: timeoutMs
+        });
+    };
+
+    try {
+        await tryConnect(primaryUri || localUri, 5000);
         dbLastError = null;
         console.log("MongoDB Connected:", mongoose.connection.name);
         await seedDefaultProducts();
-    })
-    .catch((err) => {
+    } catch (err) {
         dbLastError = err.message;
-        console.error("MongoDB Connection Error:", err.message);
-    });
+        console.error("Primary MongoDB Connection Error:", err.message);
+        if (process.env.NODE_ENV !== "production" && primaryUri && primaryUri !== localUri) {
+            try {
+                console.warn("Attempting local MongoDB fallback at mongodb://127.0.0.1:27017/nivaaura ...");
+                await tryConnect(localUri, 3000);
+                dbLastError = null;
+                console.log("MongoDB Connected (local):", mongoose.connection.name);
+                await seedDefaultProducts();
+            } catch (localErr) {
+                dbLastError = `${err.message}; local fallback failed: ${localErr.message}`;
+                console.error("Local MongoDB Connection Error:", localErr.message);
+            }
+        }
+    }
 }
-const dns = require("dns");
-
-dns.setDefaultResultOrder("ipv4first");
+connectDatabase();
 
 const transporter = nodemailer.createTransport({
     host: "smtp.gmail.com",
@@ -180,6 +202,47 @@ if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
     });
 }
 let otpStore = {};
+
+const RUNTIME_FALLBACK_JWT_SECRET = crypto.randomBytes(32).toString("hex");
+if (!process.env.JWT_SECRET) {
+    console.warn("WARNING: JWT_SECRET is not set; using ephemeral runtime secret.");
+}
+function getJwtSecret() {
+    return process.env.JWT_SECRET || RUNTIME_FALLBACK_JWT_SECRET;
+}
+
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || "vatsal";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Vatsal@210";
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const OTP_TTL_MS = 10 * 60 * 1000;
+
+function isNonEmptyString(val) {
+    return typeof val === "string" && val.trim().length > 0;
+}
+
+function normalizeEmail(val) {
+    return typeof val === "string" ? val.trim().toLowerCase() : "";
+}
+
+function isValidEmail(val) {
+    return EMAIL_REGEX.test(normalizeEmail(val));
+}
+
+function escapeRegex(str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function verifyOtpEntry(emailKey, otp) {
+    const entry = otpStore[emailKey];
+    if (!entry) return false;
+    if (Date.now() > entry.expiresAt) {
+        delete otpStore[emailKey];
+        return false;
+    }
+    if (String(entry.code) !== String(otp).trim()) return false;
+    delete otpStore[emailKey];
+    return true;
+}
 app.use(helmet({
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false
@@ -209,6 +272,22 @@ app.use(express.static(frontendDir));
 app.get("/", (req, res) => {
     res.sendFile(path.join(frontendDir, "index.html"));
 });
+
+function requireDb(req, res, next) {
+    if (mongoose.connection.readyState !== 1) {
+        return res.status(503).json({
+            message: "Database connection unavailable. Please check MongoDB configuration."
+        });
+    }
+    next();
+}
+
+app.use([
+    "/products", "/signup", "/login", "/order", "/orders", "/users",
+    "/login-history", "/review", "/reviews", "/contact", "/add-product",
+    "/delete-product", "/admin/orders", "/admin/order", "/admin/product",
+    "/admin/delivery-boys", "/delivery-boy", "/delivery", "/order-track"
+], requireDb);
 const storage = multer.diskStorage({
 
     destination: function (req, file, cb) {
@@ -248,7 +327,7 @@ const verifyUserToken = (req, res, next) => {
     }
 
     try {
-        const verified = jwt.verify(token, process.env.JWT_SECRET || "JWT_SECRET");
+        const verified = jwt.verify(token, getJwtSecret());
         req.user = verified;
         next();
     } catch (err) {
@@ -262,7 +341,7 @@ const optionalUserToken = (req, res, next) => {
     const token = authHeader && authHeader.split(" ")[1];
     if (token && token !== "null" && token !== "undefined") {
         try {
-            const verified = jwt.verify(token, process.env.JWT_SECRET || "JWT_SECRET");
+            const verified = jwt.verify(token, getJwtSecret());
             req.user = verified;
         } catch (err) {
             // Token expired or invalid - proceed as guest
@@ -281,7 +360,7 @@ const verifyAdminToken = (req, res, next) => {
     }
 
     try {
-        const verified = jwt.verify(token, process.env.JWT_SECRET || "JWT_SECRET");
+        const verified = jwt.verify(token, getJwtSecret());
         if (verified.role !== "admin") {
             return res.status(403).json({ message: "Access Denied: Admins Only" });
         }
@@ -332,141 +411,94 @@ app.post("/upload", (req, res) => {
     });
 });
 app.post("/signup", async (req, res) => {
-
     try {
+        const { name, lastName, email, password } = req.body || {};
+        const cleanEmail = normalizeEmail(email);
 
-        const {
-            name,
-            lastName,
-            email,
-            password
-        } = req.body;
-
-        const emailRegex =
-/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-if (!emailRegex.test(email)) {
-
-    return res.status(400).json({
-        message: "Please enter a valid email address"
-    });
-}
-
-if (password.length < 6) {
-
-    return res.status(400).json({
-        message: "Password must be at least 6 characters"
-    });
-}
-
-        const existingUser =
-        await User.findOne({ email });
-
-        if (existingUser) {
-
-            return res.status(400).json({
-                message:
-                "Email already registered"
-            });
+        if (!isNonEmptyString(name)) {
+            return res.status(400).json({ message: "First name is required" });
+        }
+        if (!isValidEmail(cleanEmail)) {
+            return res.status(400).json({ message: "Please enter a valid email address" });
+        }
+        if (typeof password !== "string" || password.length < 6) {
+            return res.status(400).json({ message: "Password must be at least 6 characters" });
         }
 
-        const hashedPassword =
-        await bcrypt.hash(password, 10);
+        const existingUser = await User.findOne({ email: cleanEmail });
+        if (existingUser) {
+            return res.status(400).json({ message: "Email already registered" });
+        }
 
+        const hashedPassword = await bcrypt.hash(password, 10);
         const user = new User({
-
-            name,
-            lastName,
-            email,
-            password:
-            hashedPassword
-
+            name: name.trim(),
+            lastName: isNonEmptyString(lastName) ? lastName.trim() : "",
+            email: cleanEmail,
+            password: hashedPassword
         });
 
         await user.save();
 
-        res.json({
-            message:
-            "Account Created Successfully"
-        });
-
+        res.status(201).json({ message: "Account Created Successfully" });
     } catch (error) {
-
-        res.status(500).json(error);
+        if (error && error.code === 11000) {
+            return res.status(400).json({ message: "Email already registered" });
+        }
+        console.error("Signup Error:", error.message);
+        res.status(500).json({ message: "Failed to create account" });
     }
 });
+
 app.post("/login", async (req, res) => {
-
     try {
+        const { email, password } = req.body || {};
+        const cleanEmail = normalizeEmail(email);
 
-        const {
-            email,
-            password
-        } = req.body;
-
-        const user =
-        await User.findOne({ email });
-
-        if (!user) {
-
-            return res.status(400).json({
-                message:
-                "User Not Found"
-            });
+        if (!isValidEmail(cleanEmail) || typeof password !== "string" || !password) {
+            return res.status(400).json({ message: "Valid email and password are required" });
         }
-        // if(!user.verified){
 
-        // return res.status(400).json({
-        //     message: "Please Verify Email"
-        //     });
+        const user = await User.findOne({ email: cleanEmail });
+        if (!user) {
+            return res.status(400).json({ message: "User Not Found" });
+        }
 
-        // }
-        const validPassword =
-        await bcrypt.compare(
-            password,
-            user.password
+        const validPassword = await bcrypt.compare(password, user.password);
+        if (!validPassword) {
+            return res.status(400).json({ message: "Wrong Password" });
+        }
+
+        await LoginHistory.create({ email: user.email });
+
+        const token = jwt.sign(
+            { id: user._id, email: user.email },
+            getJwtSecret(),
+            { expiresIn: "7d" }
         );
 
-        if (!validPassword) {
-
-    return res.status(400).json({
-        message:
-        "Wrong Password"
-    });
-}
-
-await LoginHistory.create({
-    email: user.email
-});
-
-const token = jwt.sign(
-    { id: user._id, email: user.email },
-    process.env.JWT_SECRET || "JWT_SECRET"
-);
         res.json({
-
-            message:
-            "Login Successful",
-
+            message: "Login Successful",
             token,
-
-            name:
-            user.name
-
+            name: user.name
         });
-
     } catch (error) {
-
-        res.status(500).json(error);
+        console.error("Login Error:", error.message);
+        res.status(500).json({ message: "Login failed" });
     }
 });
 
 app.post("/admin/login", (req, res) => {
-    const { username, password } = req.body;
-    if (username === "vatsal" && password === "Vatsal@210") {
+    const { username, password } = req.body || {};
+    if (
+        typeof username === "string" &&
+        typeof password === "string" &&
+        username.trim() === ADMIN_USERNAME &&
+        password === ADMIN_PASSWORD
+    ) {
         const token = jwt.sign(
-            { role: "admin", username },
-            process.env.JWT_SECRET || "JWT_SECRET",
+            { role: "admin", username: ADMIN_USERNAME },
+            getJwtSecret(),
             { expiresIn: "2h" }
         );
         return res.json({ token });
@@ -475,69 +507,44 @@ app.post("/admin/login", (req, res) => {
 });
 
 app.post("/send-otp", async (req, res) => {
-
     try {
+        const cleanEmail = normalizeEmail((req.body || {}).email);
+        if (!isValidEmail(cleanEmail)) {
+            return res.status(400).json({ message: "Please enter a valid email address" });
+        }
 
-        const { email } = req.body;
+        if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+            return res.status(503).json({ message: "Email service is not configured on the server" });
+        }
 
-        const otp =
-        Math.floor(
-            100000 + Math.random() * 900000
-        );
-
-        otpStore[email] = otp;
-        console.log("Signup OTP for " + email + " is: " + otp);
+        const otp = Math.floor(100000 + Math.random() * 900000);
+        otpStore[cleanEmail] = { code: otp, expiresAt: Date.now() + OTP_TTL_MS };
 
         await transporter.sendMail({
-
             from: process.env.EMAIL_USER,
-
-            to: email,
-
-            subject:
-
-            "Niva Aura Email Verification",
-
-            text:
-
-            `Your OTP is ${otp}`
-
+            to: cleanEmail,
+            subject: "Niva Aura Email Verification",
+            text: `Your Niva Aura verification OTP is ${otp}. It is valid for 10 minutes.`
         });
 
-        res.json({
-            message:
-            "OTP Sent Successfully"
-        });
-
+        res.json({ message: "OTP Sent Successfully" });
     } catch (error) {
-
-        console.log(error);
-
-        res.status(500).json({
-            message:
-            "Failed To Send OTP"
-        });
+        console.error("Send OTP Error:", error.message);
+        res.status(503).json({ message: "Failed to send OTP email. Please check SMTP configuration or try again." });
     }
 });
 
 app.post("/verify-otp", (req, res) => {
-    const {
-        email,
-        otp
-    } = req.body;
+    const { email, otp } = req.body || {};
+    const cleanEmail = normalizeEmail(email);
 
-    if (!email || !otp || !otpStore[email] || otpStore[email].toString() !== otp.toString()) {
-        return res.status(400).json({
-            message: "Invalid OTP"
-        });
+    if (!isValidEmail(cleanEmail) || !isNonEmptyString(String(otp || "")) || !verifyOtpEntry(cleanEmail, otp)) {
+        return res.status(400).json({ message: "Invalid or Expired OTP" });
     }
 
-    delete otpStore[email];
-
-    // Sign a temporary reset token valid for 10 minutes
     const resetToken = jwt.sign(
-        { email, type: "password-reset" },
-        process.env.JWT_SECRET || "JWT_SECRET",
+        { email: cleanEmail, type: "password-reset" },
+        getJwtSecret(),
         { expiresIn: "10m" }
     );
 
@@ -552,29 +559,72 @@ app.get("/users", verifyAdminToken, async (req, res) => {
         const users = await User.find().select("-password");
         res.json(users);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Get Users Error:", error.message);
+        res.status(500).json({ message: "Failed to load users" });
     }
 });
 
-app.post("/order", optionalUserToken, async (req,res)=>{
-    console.log("ORDER RECEIVED:", req.body);
-
-    try{
-        const orderData = req.body;
-        // Generate a unique orderId if not provided
-        if (!orderData.orderId) {
-            orderData.orderId = "NA" + Date.now() + Math.floor(Math.random() * 1000);
+app.post("/order", optionalUserToken, async (req, res) => {
+    try {
+        const body = req.body || {};
+        if (!isNonEmptyString(body.customerName) || !isNonEmptyString(body.mobile) || !isNonEmptyString(body.address)) {
+            return res.status(400).json({ message: "Customer name, mobile, and delivery address are required" });
         }
-        const order = new Order(orderData);
+        const hasItems = (Array.isArray(body.products) && body.products.length > 0) || isNonEmptyString(body.product);
+        if (!hasItems) {
+            return res.status(400).json({ message: "Order must include at least one product" });
+        }
+
+        const totalAmount = Number(body.totalAmount);
+        if (!Number.isFinite(totalAmount) || totalAmount < 0) {
+            return res.status(400).json({ message: "Invalid total amount" });
+        }
+
+        const safeOrder = {
+            orderId: "NA" + Date.now() + Math.floor(Math.random() * 1000),
+            userEmail: req.user?.email || normalizeEmail(body.userEmail),
+            products: Array.isArray(body.products)
+                ? body.products.map((item) => ({
+                    product: String(item.product || "").trim(),
+                    price: Math.max(0, Number(item.price) || 0),
+                    quantity: Math.max(1, Number(item.quantity) || 1),
+                    image: typeof item.image === "string" ? item.image : ""
+                }))
+                : [],
+            product: isNonEmptyString(body.product) ? body.product.trim() : "",
+            price: Math.max(0, Number(body.price) || totalAmount),
+            quantity: Math.max(1, Number(body.quantity) || 1),
+            totalAmount,
+            couponCode: isNonEmptyString(body.couponCode) ? body.couponCode.trim().toUpperCase() : "",
+            couponDiscount: Math.max(0, Number(body.couponDiscount) || 0),
+            deliveryCharge: Math.max(0, Number(body.deliveryCharge) || 0),
+            customerName: body.customerName.trim(),
+            mobile: body.mobile.trim(),
+            address: body.address.trim(),
+            city: isNonEmptyString(body.city) ? body.city.trim() : "",
+            pincode: isNonEmptyString(body.pincode) ? body.pincode.trim() : "",
+            state: isNonEmptyString(body.state) ? body.state.trim() : "",
+            landmark: isNonEmptyString(body.landmark) ? body.landmark.trim() : "",
+            paymentMethod: isNonEmptyString(body.paymentMethod) ? body.paymentMethod.trim() : "Cash On Delivery",
+            paymentStatus: "Pending",
+            status: body.paymentMethod === "Cash On Delivery" ? "Pending" : "Confirmed",
+            trackingHistory: [{
+                status: body.paymentMethod === "Cash On Delivery" ? "Pending" : "Confirmed",
+                message: "Order placed",
+                timestamp: new Date(),
+                updatedBy: "Customer"
+            }]
+        };
+
+        const order = new Order(safeOrder);
         await order.save();
-        console.log("ORDER SAVED:", order.orderId);
-        res.json({
+        res.status(201).json({
             message: "Order Saved",
             orderId: order.orderId,
             _id: order._id
         });
-    }catch(error){
-        console.error("Order Error:", error);
+    } catch (error) {
+        console.error("Order Error:", error.message);
         res.status(500).json({ message: error.message || "Order failed" });
     }
 });
@@ -590,21 +640,26 @@ const COUPONS = {
 };
 
 app.post("/validate-coupon", verifyUserToken, (req, res) => {
-    const { code, cartTotal } = req.body;
-    const coupon = COUPONS[code ? code.toUpperCase() : ""];
+    const { code, cartTotal } = req.body || {};
+    const totalNum = Number(cartTotal);
+    const cleanCode = typeof code === "string" ? code.trim().toUpperCase() : "";
+    const coupon = COUPONS[cleanCode];
     if (!coupon) {
         return res.status(400).json({ message: "Invalid coupon code" });
     }
+    if (!Number.isFinite(totalNum) || totalNum < 0) {
+        return res.status(400).json({ message: "Invalid cart total" });
+    }
     let discountAmount = 0;
     if (coupon.type === "percent") {
-        discountAmount = Math.round((cartTotal * coupon.discount) / 100);
+        discountAmount = Math.round((totalNum * coupon.discount) / 100);
     } else {
         discountAmount = coupon.discount;
     }
-    discountAmount = Math.min(discountAmount, cartTotal);
+    discountAmount = Math.min(discountAmount, totalNum);
     res.json({
         valid: true,
-        code: code.toUpperCase(),
+        code: cleanCode,
         discountAmount,
         label: coupon.label
     });
@@ -646,215 +701,245 @@ app.post("/razorpay/verify", verifyUserToken, async (req, res) => {
 });
 
 app.post("/reset-password", async (req, res) => {
-    const {
-        email,
-        otp,
-        resetToken,
-        newPassword
-    } = req.body;
+    try {
+        const { email, otp, resetToken, newPassword } = req.body || {};
+        let targetEmail = normalizeEmail(email);
 
-    let targetEmail = email;
-
-    if (resetToken) {
-        try {
-            const decoded = jwt.verify(resetToken, process.env.JWT_SECRET || "JWT_SECRET");
-            if (decoded.type !== "password-reset") {
-                return res.status(400).json({
-                    message: "Invalid Reset Token Type"
-                });
+        if (resetToken) {
+            try {
+                const decoded = jwt.verify(resetToken, getJwtSecret());
+                if (decoded.type !== "password-reset") {
+                    return res.status(400).json({ message: "Invalid Reset Token Type" });
+                }
+                targetEmail = normalizeEmail(decoded.email);
+            } catch (err) {
+                return res.status(400).json({ message: "Invalid or Expired Reset Token" });
             }
-            targetEmail = decoded.email;
-        } catch (err) {
-            return res.status(400).json({
-                message: "Invalid or Expired Reset Token"
-            });
+        } else {
+            if (!isValidEmail(targetEmail) || !isNonEmptyString(String(otp || "")) || !verifyOtpEntry(targetEmail, otp)) {
+                return res.status(400).json({ message: "Invalid or Expired OTP" });
+            }
         }
-    } else {
-        // Fallback to legacy email/otp check (if needed)
-        if (!email || !otp || !otpStore[email] || otpStore[email].toString() !== otp.toString()) {
-            return res.status(400).json({
-                message: "Invalid OTP"
-            });
+
+        if (typeof newPassword !== "string" || newPassword.length < 6) {
+            return res.status(400).json({ message: "Password must be at least 6 characters" });
         }
-        delete otpStore[email];
+
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+        const result = await User.updateOne(
+            { email: targetEmail },
+            { password: hashedPassword }
+        );
+        if (result.matchedCount === 0) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        res.json({ message: "Password Updated Successfully" });
+    } catch (error) {
+        console.error("Reset Password Error:", error.message);
+        res.status(500).json({ message: "Failed to reset password" });
     }
-
-    if (!newPassword || newPassword.length < 6) {
-        return res.status(400).json({
-            message: "Password must be at least 6 characters"
-        });
-    }
-
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-
-    await User.updateOne(
-        { email: targetEmail },
-        {
-            password: hashedPassword
-        }
-    );
-
-    res.json({
-        message: "Password Updated Successfully"
-    });
 });
+
 app.post("/forgot-password", async (req, res) => {
     try {
-        const { email } = req.body;
+        const cleanEmail = normalizeEmail((req.body || {}).email);
+        if (!isValidEmail(cleanEmail)) {
+            return res.status(400).json({ message: "Please enter a valid email address" });
+        }
 
-        const user = await User.findOne({ email });
-
+        const user = await User.findOne({ email: cleanEmail });
         if (!user) {
-            return res.status(400).json({
-                message: "Email Not Found"
-            });
+            return res.status(400).json({ message: "Email Not Found" });
+        }
+
+        if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+            return res.status(503).json({ message: "Email service is not configured on the server" });
         }
 
         const otp = Math.floor(100000 + Math.random() * 900000);
-
-        otpStore[email] = otp;
-        console.log("Forgot Password OTP generated for:", email);
+        otpStore[cleanEmail] = { code: otp, expiresAt: Date.now() + OTP_TTL_MS };
 
         await transporter.sendMail({
             from: process.env.EMAIL_USER,
-            to: email,
+            to: cleanEmail,
             subject: "Password Reset OTP",
-            text: `Your OTP is ${otp}`
+            text: `Your Niva Aura password reset OTP is ${otp}. It is valid for 10 minutes.`
         });
 
-        res.json({
-            message: "OTP Sent Successfully"
-        });
+        res.json({ message: "OTP Sent Successfully" });
     } catch (error) {
         console.error("Forgot Password Error:", error.message);
-        res.status(500).json({
-            message: "Failed To Send OTP. Email service unavailable."
-        });
+        res.status(503).json({ message: "Failed To Send OTP. Email service unavailable." });
     }
 });
 
-app.get("/orders/:email", verifyUserToken, async (req,res)=>{
-    // Regular users can only see their own orders; admins can see any orders
-    if (req.user.role !== "admin" && req.user.email !== req.params.email) {
+app.get("/orders/:email", verifyUserToken, async (req, res) => {
+    const paramEmail = normalizeEmail(req.params.email);
+    if (req.user.role !== "admin" && normalizeEmail(req.user.email) !== paramEmail) {
         return res.status(403).json({ message: "Access Denied: Unauthorized Order Access" });
     }
 
-    try{
-        const orders = await Order.find({
-            userEmail: req.params.email
-        });
+    try {
+        const orders = await Order.find({ userEmail: paramEmail }).sort({ date: -1 });
         res.json(orders);
-    }catch(error){
-        res.status(500).json(error);
+    } catch (error) {
+        console.error("Get Orders Error:", error.message);
+        res.status(500).json({ message: "Failed to fetch orders" });
     }
 });
 
 app.get("/login-history", verifyAdminToken, async (req, res) => {
     try {
-        const history = await LoginHistory.find().sort({ loginTime: -1 });
+        const history = await LoginHistory.find().sort({ loginTime: -1 }).limit(100);
         res.json(history);
     } catch (error) {
-        res.status(500).json(error);
+        console.error("Login History Error:", error.message);
+        res.status(500).json({ message: "Failed to load login history" });
     }
 });
 
-app.post("/review", verifyUserToken, async (req,res)=>{
-    try{
-        const review = new Review(req.body);
-        await review.save();
-        res.json({
-            message: "Review Added Successfully"
+app.post("/review", verifyUserToken, async (req, res) => {
+    try {
+        const { product, user, rating, review } = req.body || {};
+        const numRating = Number(rating);
+        if (!isNonEmptyString(product) || !isNonEmptyString(review) || !Number.isFinite(numRating) || numRating < 1 || numRating > 5) {
+            return res.status(400).json({ message: "Product, rating (1-5), and review text are required" });
+        }
+        const doc = new Review({
+            product: product.trim(),
+            user: isNonEmptyString(user) ? user.trim() : (req.user.email || "Verified Buyer"),
+            rating: numRating,
+            review: review.trim()
         });
-    }catch(error){
-        res.status(500).json(error);
+        await doc.save();
+        res.status(201).json({ message: "Review Added Successfully", review: doc });
+    } catch (error) {
+        console.error("Review Error:", error.message);
+        res.status(500).json({ message: "Failed to save review" });
     }
 });
 
-app.get("/reviews/:product", async (req,res)=>{
-
-    try{
-
-        const reviews =
-        await Review.find({
-
-            product:
-            req.params.product
-
-        });
-
+app.get("/reviews", async (req, res) => {
+    try {
+        const reviews = await Review.find().sort({ createdAt: -1 }).limit(20);
         res.json(reviews);
-
-    }catch(error){
-
-        res.status(500).json(error);
+    } catch (error) {
+        console.error("Get All Reviews Error:", error.message);
+        res.status(500).json({ message: "Failed to fetch reviews" });
     }
-
 });
 
-app.post("/contact", async(req,res)=>{
+app.get("/reviews/:product", async (req, res) => {
+    try {
+        const reviews = await Review.find({ product: String(req.params.product || "") }).sort({ createdAt: -1 });
+        res.json(reviews);
+    } catch (error) {
+        console.error("Get Reviews Error:", error.message);
+        res.status(500).json({ message: "Failed to fetch reviews" });
+    }
+});
 
-    try{
-
-        const contact =
-        new Contact(req.body);
-
+app.post("/contact", async (req, res) => {
+    try {
+        const { name, email, message } = req.body || {};
+        const cleanEmail = normalizeEmail(email);
+        if (!isNonEmptyString(name) || !isValidEmail(cleanEmail) || !isNonEmptyString(message)) {
+            return res.status(400).json({ message: "Valid name, email, and message are required" });
+        }
+        const contact = new Contact({
+            name: name.trim(),
+            email: cleanEmail,
+            message: message.trim()
+        });
         await contact.save();
-
-        res.json({
-            message:
-            "Message Sent Successfully"
-        });
-
-    }catch(error){
-
-    console.log(error);
-
-    res.status(500).json({
-        message: error.message
-    });
-}
+        res.status(201).json({ message: "Message Sent Successfully" });
+    } catch (error) {
+        console.error("Contact Error:", error.message);
+        res.status(500).json({ message: "Failed to send message" });
+    }
 });
 
+app.post("/add-product", verifyAdminToken, async (req, res) => {
+    try {
+        const { name, price, category, badge, stock, stockStatus, description, specs, images } = req.body || {};
+        const numPrice = Number(price);
+        if (!isNonEmptyString(name) || !Number.isFinite(numPrice) || numPrice < 0) {
+            return res.status(400).json({ message: "Valid product name and non-negative price are required" });
+        }
 
-app.post("/add-product", verifyAdminToken, async (req,res)=>{
-    try{
-        const product = new Product(req.body);
+        const existing = await Product.findOne({ name: name.trim() });
+        if (existing) {
+            return res.status(400).json({ message: "A product with this name already exists" });
+        }
+
+        const numStock = stock !== undefined ? Math.max(0, Number(stock) || 0) : 5;
+        const product = new Product({
+            name: name.trim(),
+            price: numPrice,
+            category: isNonEmptyString(category) ? category.trim() : "Resin Art",
+            badge: isNonEmptyString(badge) ? badge.trim() : "New Arrival",
+            stock: numStock,
+            stockStatus: isNonEmptyString(stockStatus) ? stockStatus.trim() : (numStock === 0 ? "Out of Stock" : numStock <= 3 ? "Only few left" : "In Stock"),
+            description: isNonEmptyString(description) ? description.trim() : "Handcrafted epoxy resin piece.",
+            specs: Array.isArray(specs) ? specs.map(String) : ["Material: Premium Epoxy Resin", "Handmade Studio Piece"],
+            images: Array.isArray(images) && images.length > 0 ? images.map(String) : ["images/resin_wall_clock.png"]
+        });
         await product.save();
-        res.json({
-            message: "Product Added Successfully"
-        });
-    }catch(error){
-        res.status(500).json(error);
+        res.status(201).json({ message: "Product Added Successfully", product });
+    } catch (error) {
+        console.error("Add Product Error:", error.message);
+        res.status(500).json({ message: "Failed to add product" });
     }
 });
 
-app.get("/products", async (req,res)=>{
-    try{
-        const products = await Product.find();
+app.get("/products", async (req, res) => {
+    try {
+        const products = await Product.find().sort({ createdAt: -1 });
         res.json(products);
-    }catch(error){
-        res.status(500).json(error);
+    } catch (error) {
+        console.error("Get Products Error:", error.message);
+        res.status(500).json({ message: "Failed to load products" });
     }
 });
 
-app.delete("/delete-product/:id", verifyAdminToken, async (req,res)=>{
-    try{
-        await Product.findByIdAndDelete(req.params.id);
-        res.json({
-            message: "Product Deleted Successfully"
-        });
-    }catch(error){
-        res.status(500).json(error);
+app.delete("/delete-product/:id", verifyAdminToken, async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: "Invalid product ID" });
+        }
+        const deleted = await Product.findByIdAndDelete(req.params.id);
+        if (!deleted) {
+            return res.status(404).json({ message: "Product not found" });
+        }
+        res.json({ message: "Product Deleted Successfully" });
+    } catch (error) {
+        console.error("Delete Product Error:", error.message);
+        res.status(500).json({ message: "Failed to delete product" });
     }
 });
 
 app.patch("/admin/product/:id/stock", verifyAdminToken, async (req, res) => {
     try {
-        const { stock, stockStatus } = req.body;
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: "Invalid product ID" });
+        }
+        const { stock, stockStatus } = req.body || {};
         const update = {};
-        if (stock !== undefined) update.stock = Number(stock);
-        if (stockStatus !== undefined) update.stockStatus = stockStatus;
-        const updatedProd = await Product.findByIdAndUpdate(req.params.id, update, { new: true });
+        if (stock !== undefined) {
+            const numStock = Number(stock);
+            if (!Number.isFinite(numStock) || numStock < 0) {
+                return res.status(400).json({ message: "Invalid stock quantity" });
+            }
+            update.stock = numStock;
+        }
+        if (isNonEmptyString(stockStatus)) {
+            update.stockStatus = stockStatus.trim();
+        }
+        const updatedProd = await Product.findByIdAndUpdate(req.params.id, update, { returnDocument: "after" });
+        if (!updatedProd) {
+            return res.status(404).json({ message: "Product not found" });
+        }
         res.json({ message: "Stock updated successfully", product: updatedProd });
     } catch (err) {
         res.status(500).json({ message: err.message });
@@ -867,14 +952,17 @@ app.patch("/admin/product/:id/stock", verifyAdminToken, async (req, res) => {
 app.get("/admin/orders", verifyAdminToken, async (req, res) => {
     try {
         const { status, search } = req.query;
-        let query = {};
-        if (status && status !== "All") query.status = status;
-        if (search) {
+        const query = {};
+        if (typeof status === "string" && status && status !== "All") {
+            query.status = status;
+        }
+        if (typeof search === "string" && search.trim()) {
+            const safePattern = escapeRegex(search.trim());
             query.$or = [
-                { orderId: { $regex: search, $options: "i" } },
-                { userEmail: { $regex: search, $options: "i" } },
-                { customerName: { $regex: search, $options: "i" } },
-                { product: { $regex: search, $options: "i" } }
+                { orderId: { $regex: safePattern, $options: "i" } },
+                { userEmail: { $regex: safePattern, $options: "i" } },
+                { customerName: { $regex: safePattern, $options: "i" } },
+                { product: { $regex: safePattern, $options: "i" } }
             ];
         }
         const orders = await Order.find(query).sort({ date: -1 });
@@ -889,18 +977,20 @@ app.get("/admin/orders", verifyAdminToken, async (req, res) => {
 ========================= */
 app.patch("/admin/order/:id/status", verifyAdminToken, async (req, res) => {
     try {
-        const { status, message, updatedBy } = req.body;
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: "Invalid order ID" });
+        }
+        const { status, message, updatedBy } = req.body || {};
         const allowedStatuses = ["Pending","Confirmed","Processing","Packed","Shipped","Out for Delivery","Delivered","Cancelled","Returned"];
         if (!allowedStatuses.includes(status)) {
             return res.status(400).json({ message: "Invalid status" });
         }
         const trackingEntry = {
             status,
-            message: message || `Order ${status}`,
+            message: isNonEmptyString(message) ? message.trim() : `Order ${status}`,
             timestamp: new Date(),
-            updatedBy: updatedBy || "Admin"
+            updatedBy: isNonEmptyString(updatedBy) ? updatedBy.trim() : "Admin"
         };
-        // Generate delivery OTP when status is "Out for Delivery"
         let otp = undefined;
         if (status === "Out for Delivery") {
             otp = Math.floor(1000 + Math.random() * 9000).toString();
@@ -911,7 +1001,7 @@ app.patch("/admin/order/:id/status", verifyAdminToken, async (req, res) => {
         };
         if (status === "Delivered") update.paymentStatus = "Paid";
         if (otp) update.deliveryOTP = otp;
-        const order = await Order.findByIdAndUpdate(req.params.id, update, { new: true });
+        const order = await Order.findByIdAndUpdate(req.params.id, update, { returnDocument: "after" });
         if (!order) return res.status(404).json({ message: "Order not found" });
         res.json({ message: "Status updated", order, deliveryOTP: otp });
     } catch (err) {
@@ -924,7 +1014,13 @@ app.patch("/admin/order/:id/status", verifyAdminToken, async (req, res) => {
 ========================= */
 app.patch("/admin/order/:id/assign-delivery", verifyAdminToken, async (req, res) => {
     try {
-        const { deliveryBoyId, status, message } = req.body;
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: "Invalid order ID" });
+        }
+        const { deliveryBoyId, status, message } = req.body || {};
+        if (!mongoose.isValidObjectId(deliveryBoyId)) {
+            return res.status(400).json({ message: "Invalid delivery partner ID" });
+        }
         const db = await DeliveryBoy.findById(deliveryBoyId);
         if (!db) return res.status(404).json({ message: "Delivery boy not found" });
         const otp = Math.floor(1000 + Math.random() * 9000).toString();
@@ -936,12 +1032,13 @@ app.patch("/admin/order/:id/assign-delivery", verifyAdminToken, async (req, res)
             deliveryBoyMobile: db.mobile,
             deliveryOTP: otp,
             status: orderStatus,
-            $push: { trackingHistory: { 
-                status: orderStatus, 
-                message: message || `Order picked up & assigned to ${db.name} (${db.mobile})${vehicleDesc}`, 
-                updatedBy: "Admin" 
+            $push: { trackingHistory: {
+                status: orderStatus,
+                message: isNonEmptyString(message) ? message.trim() : `Order picked up & assigned to ${db.name} (${db.mobile})${vehicleDesc}`,
+                updatedBy: "Admin"
             } }
-        }, { new: true });
+        }, { returnDocument: "after" });
+        if (!order) return res.status(404).json({ message: "Order not found" });
         res.json({ message: `Order assigned to ${db.name}`, deliveryOTP: otp, order });
     } catch (err) {
         res.status(500).json({ message: err.message });
@@ -953,13 +1050,25 @@ app.patch("/admin/order/:id/assign-delivery", verifyAdminToken, async (req, res)
 ========================= */
 app.post("/delivery-boy/register", verifyAdminToken, async (req, res) => {
     try {
-        const { name, mobile, email, password, vehicleType, vehicleNumber } = req.body;
-        const exists = await DeliveryBoy.findOne({ $or: [{ email }, { mobile }] });
+        const { name, mobile, email, password, vehicleType, vehicleNumber } = req.body || {};
+        const cleanEmail = normalizeEmail(email);
+        const cleanMobile = typeof mobile === "string" ? mobile.trim() : "";
+        if (!isNonEmptyString(name) || !cleanMobile || !isValidEmail(cleanEmail) || typeof password !== "string" || password.length < 6) {
+            return res.status(400).json({ message: "Valid name, mobile, email, and password (min 6 chars) are required" });
+        }
+        const exists = await DeliveryBoy.findOne({ $or: [{ email: cleanEmail }, { mobile: cleanMobile }] });
         if (exists) return res.status(400).json({ message: "Delivery boy with this email/mobile already exists" });
         const hashed = await bcrypt.hash(password, 10);
-        const db = new DeliveryBoy({ name, mobile, email, password: hashed, vehicleType, vehicleNumber });
+        const db = new DeliveryBoy({
+            name: name.trim(),
+            mobile: cleanMobile,
+            email: cleanEmail,
+            password: hashed,
+            vehicleType: isNonEmptyString(vehicleType) ? vehicleType : "Bike",
+            vehicleNumber: isNonEmptyString(vehicleNumber) ? vehicleNumber.trim() : ""
+        });
         await db.save();
-        res.json({ message: "Delivery boy registered", id: db._id });
+        res.status(201).json({ message: "Delivery boy registered", id: db._id });
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
@@ -970,14 +1079,18 @@ app.post("/delivery-boy/register", verifyAdminToken, async (req, res) => {
 ========================= */
 app.post("/delivery-boy/login", async (req, res) => {
     try {
-        const { mobile, password } = req.body;
-        const db = await DeliveryBoy.findOne({ mobile });
+        const { mobile, password } = req.body || {};
+        if (!isNonEmptyString(mobile) || typeof password !== "string" || !password) {
+            return res.status(400).json({ message: "Mobile and password are required" });
+        }
+        const db = await DeliveryBoy.findOne({ mobile: mobile.trim() });
         if (!db) return res.status(400).json({ message: "Delivery partner not found" });
         const valid = await bcrypt.compare(password, db.password);
         if (!valid) return res.status(400).json({ message: "Wrong password" });
         const token = jwt.sign(
             { id: db._id, name: db.name, mobile: db.mobile, role: "delivery" },
-            process.env.JWT_SECRET || "JWT_SECRET"
+            getJwtSecret(),
+            { expiresIn: "7d" }
         );
         res.json({ message: "Login successful", token, name: db.name, id: db._id });
     } catch (err) {
@@ -992,7 +1105,7 @@ const verifyDeliveryToken = (req, res, next) => {
     const token = (req.headers["authorization"] || "").split(" ")[1];
     if (!token) return res.status(401).json({ message: "No token" });
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || "JWT_SECRET");
+        const decoded = jwt.verify(token, getJwtSecret());
         if (decoded.role !== "delivery") return res.status(403).json({ message: "Not a delivery account" });
         req.delivery = decoded;
         next();
@@ -1021,11 +1134,15 @@ app.get("/delivery/orders", verifyDeliveryToken, async (req, res) => {
 ========================= */
 app.post("/delivery/confirm/:orderId", verifyDeliveryToken, async (req, res) => {
     try {
-        const { otp } = req.body;
+        if (!mongoose.isValidObjectId(req.params.orderId)) {
+            return res.status(400).json({ message: "Invalid order ID" });
+        }
+        const otp = String((req.body || {}).otp || "").trim();
+        if (!otp) return res.status(400).json({ message: "OTP is required" });
         const order = await Order.findOne({ _id: req.params.orderId, deliveryBoyId: req.delivery.id });
         if (!order) return res.status(404).json({ message: "Order not found or not assigned to you" });
         if (order.deliveryOTPVerified) return res.status(400).json({ message: "Already delivered" });
-        if (order.deliveryOTP !== otp.toString()) return res.status(400).json({ message: "Invalid OTP. Ask customer for 4-digit delivery OTP." });
+        if (order.deliveryOTP !== otp) return res.status(400).json({ message: "Invalid OTP. Ask customer for 4-digit delivery OTP." });
         order.status = "Delivered";
         order.paymentStatus = "Paid";
         order.deliveryOTPVerified = true;
@@ -1072,12 +1189,27 @@ app.get("/order-track/:orderId", async (req, res) => {
 });
 
 /* =========================
+   Global Error Handler
+========================= */
+app.use((err, req, res, next) => {
+    if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+        return res.status(400).json({ message: "Invalid JSON payload" });
+    }
+    console.error("Unhandled Error:", err.message);
+    res.status(500).json({ message: "Internal server error" });
+});
+
+/* =========================
    Start Server
 ========================= */
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-    console.log(
-        `Server running on port ${PORT}`
-    );
-});
+if (require.main === module) {
+    app.listen(PORT, () => {
+        console.log(
+            `Server running on port ${PORT}`
+        );
+    });
+}
+
+module.exports = app;

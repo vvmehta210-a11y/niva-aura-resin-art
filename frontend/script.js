@@ -130,6 +130,15 @@ let activeModalProduct = null;
 let activeModalImageIndex = 0;
 let cachedAllProducts = [];
 
+function escapeHtml(str) {
+    return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 // Login validation check helper
 function isUserAuthenticated() {
     const email = localStorage.getItem("email");
@@ -214,36 +223,42 @@ function renderProducts(productsList) {
         const stockCls = isOut ? "stock-out" : (isLow ? "stock-low" : "stock-in");
         const stockLabel = isOut ? "⚠️ Out of Stock" : (isLow ? `🔥 Only ${stockCount > 0 ? stockCount : 'few'} left in stock!` : `✓ In Stock (${stockCount} available)`);
 
+        const safeId = escapeHtml(String(product.id));
+        const safeName = escapeHtml(product.name);
+        const safeCat = escapeHtml(product.category || "Resin Art");
+        const safeBadge = escapeHtml(product.badge || "");
+        const safeStockLabel = escapeHtml(stockLabel);
+
         html += `
         <div class="product-card">
-            ${product.badge ? `<div class="product-badge">${product.badge}</div>` : ''}
-            <div class="product-image-box" onclick="openImageModal('${product.id}')">
-                <img src="${primaryImg}" alt="${product.name}" loading="lazy">
+            ${product.badge ? `<div class="product-badge">${safeBadge}</div>` : ''}
+            <div class="product-image-box" onclick="openImageModal('${safeId}')">
+                <img src="${escapeHtml(primaryImg)}" alt="${safeName}" loading="lazy">
                 <div class="quick-view-overlay">
-                    <button class="btn-quick-view" onclick="event.stopPropagation(); openImageModal('${product.id}')">
+                    <button type="button" class="btn-quick-view" onclick="event.stopPropagation(); openImageModal('${safeId}')">
                         🔍 Quick View & Photos
                     </button>
                 </div>
             </div>
             <div class="product-info">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <div class="product-category">${product.category || 'Resin Art'}</div>
-                    <span class="product-stock-tag ${stockCls}">${stockLabel}</span>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:6px; flex-wrap:wrap;">
+                    <div class="product-category">${safeCat}</div>
+                    <span class="product-stock-tag ${stockCls}">${safeStockLabel}</span>
                 </div>
-                <h3 class="product-title" onclick="openImageModal('${product.id}')" style="cursor:pointer;">${product.name}</h3>
+                <h3 class="product-title" onclick="openImageModal('${safeId}')" style="cursor:pointer;">${safeName}</h3>
                 <div class="product-rating">
                     ${stars} <span>(${ratingVal})</span>
                 </div>
                 <div class="product-bottom">
                     <div class="product-price">&#8377;${Number(product.price).toLocaleString('en-IN')}</div>
                     <div class="card-actions">
-                        <button class="btn-icon" title="Add to Wishlist" onclick="addToWishlist('${product.name}', '${primaryImg}', ${product.price})">
+                        <button type="button" class="btn-icon" title="Add to Wishlist" aria-label="Add ${safeName} to Wishlist" onclick="addToWishlistById('${safeId}')">
                             ❤️
                         </button>
-                        <button class="btn-add-cart" onclick="quickAddToCart('${product.id}')">
+                        <button type="button" class="btn-add-cart" onclick="quickAddToCart('${safeId}')">
                             🛒 Add
                         </button>
-                        <button class="btn-buy-now" onclick="handleBuyNow('${product.id}')">
+                        <button type="button" class="btn-buy-now" onclick="handleBuyNow('${safeId}')">
                             ⚡ Buy Now
                         </button>
                     </div>
@@ -264,25 +279,35 @@ async function loadProducts() {
         const response = await fetch("/products");
         if (response.ok) {
             const apiProducts = await response.json();
-            if (apiProducts && apiProducts.length > 0) {
+            if (Array.isArray(apiProducts) && apiProducts.length > 0) {
                 const apiNormalized = apiProducts.map(p => ({
                     id: p._id || p.id,
+                    legacyId: (DEFAULT_PRODUCTS.find(d => d.name === p.name) || {}).id || null,
                     name: p.name,
                     category: p.category || "Resin Art",
                     price: Number(p.price) || 999,
                     rating: p.rating || 5.0,
-                    badge: "Admin Pick",
+                    badge: p.badge || "Handcrafted",
+                    stock: p.stock !== undefined ? Number(p.stock) : 5,
+                    stockStatus: p.stockStatus || "In Stock",
                     description: p.description || "Handcrafted resin piece created in studio.",
-                    specs: ["Premium Grade Epoxy", "Handcrafted in Studio"],
-                    images: (p.images && p.images.length > 0) ? p.images : ["images/resin_wall_clock.png"]
+                    specs: (Array.isArray(p.specs) && p.specs.length > 0) ? p.specs : ["Premium Grade Epoxy", "Handcrafted in Studio"],
+                    images: (Array.isArray(p.images) && p.images.length > 0) ? p.images : ["images/resin_wall_clock.png"]
                 }));
-                
+
                 const combinedMap = new Map();
-                [...allProducts, ...apiNormalized].forEach(item => combinedMap.set(item.name, item));
+                apiNormalized.forEach(item => combinedMap.set(item.name, item));
+                allProducts.forEach(item => {
+                    if (!combinedMap.has(item.name)) {
+                        combinedMap.set(item.name, item);
+                    }
+                });
                 allProducts = Array.from(combinedMap.values());
             }
         }
-    } catch (e) {}
+    } catch (e) {
+        console.warn("Could not load products from API:", e);
+    }
 
     cachedAllProducts = allProducts;
     renderProducts(allProducts);
@@ -316,9 +341,17 @@ function searchProducts() {
 }
 
 // Interactive Lightbox Modal Logic
-function openImageModal(productId) {
+function findProductByKey(productId) {
     const all = cachedAllProducts.length > 0 ? cachedAllProducts : getCombinedProducts();
-    const product = all.find(p => String(p.id) === String(productId) || p.name === productId) || all[0];
+    return all.find(p =>
+        String(p.id) === String(productId) ||
+        String(p.legacyId || "") === String(productId) ||
+        p.name === productId
+    ) || all[0];
+}
+
+function openImageModal(productId) {
+    const product = findProductByKey(productId);
     if (!product) return;
 
     activeModalProduct = product;
@@ -338,7 +371,7 @@ function openImageModal(productId) {
 
     const specsList = document.getElementById("modalSpecsList");
     if (specsList) {
-        specsList.innerHTML = (product.specs || ["Material: Premium Epoxy Resin"]).map(spec => `<li>${spec}</li>`).join("");
+        specsList.innerHTML = (product.specs || ["Material: Premium Epoxy Resin"]).map(spec => `<li>${escapeHtml(spec)}</li>`).join("");
     }
 
     const thumbsContainer = document.getElementById("modalThumbnails");
@@ -346,7 +379,7 @@ function openImageModal(productId) {
         const imgs = product.images || [mainImg.src];
         thumbsContainer.style.display = imgs.length > 1 ? "" : "none";
         thumbsContainer.innerHTML = imgs.map((img, idx) => `
-            <img src="${img}" class="lightbox-thumb ${idx === 0 ? 'active' : ''}" onclick="switchModalImage(${idx})" alt="Thumbnail ${idx + 1}">
+            <img src="${escapeHtml(img)}" class="lightbox-thumb ${idx === 0 ? 'active' : ''}" onclick="switchModalImage(${idx})" alt="Thumbnail ${idx + 1}">
         `).join("");
     }
 
@@ -400,8 +433,7 @@ function handleBuyNow(productId) {
         return;
     }
 
-    const all = cachedAllProducts.length > 0 ? cachedAllProducts : getCombinedProducts();
-    const product = all.find(p => String(p.id) === String(productId) || p.name === productId);
+    const product = findProductByKey(productId);
     if (!product) return;
 
     addToCartItem({
@@ -455,8 +487,7 @@ function quickAddToCart(productId) {
         return;
     }
 
-    const all = cachedAllProducts.length > 0 ? cachedAllProducts : getCombinedProducts();
-    const product = all.find(p => String(p.id) === String(productId));
+    const product = findProductByKey(productId);
     if (!product) return;
 
     addToCartItem({
@@ -493,7 +524,14 @@ function updateCartCount() {
 }
 
 function goToCart() {
-    window.location.href = "checkout.html";
+    window.location.href = "cart.html";
+}
+
+function addToWishlistById(productId) {
+    const product = findProductByKey(productId);
+    if (!product) return;
+    const img = (product.images && product.images[0]) ? product.images[0] : "images/resin_wall_clock.png";
+    addToWishlist(product.name, img, product.price);
 }
 
 function addToWishlist(name, image, price) {
@@ -521,15 +559,17 @@ function loadUserProfile() {
 
     if (isUserAuthenticated() && email) {
         const displayName = name || email.split("@")[0];
-        const firstLetter = displayName.charAt(0).toUpperCase();
+        const firstLetter = escapeHtml(displayName.charAt(0).toUpperCase());
+        const safeName = escapeHtml(displayName);
+        const safeEmail = escapeHtml(email);
 
         if (profile) {
             profile.innerHTML = `
-                <a href="account.html" class="user-login-badge" title="Account Details (${email})">
+                <a href="account.html" class="user-login-badge" title="Account Details (${safeEmail})">
                     <div style="width:26px; height:26px; border-radius:50%; background:var(--deep-teal); color:var(--primary-gold); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">
                         ${firstLetter}
                     </div>
-                    <span>👤 ${displayName}</span>
+                    <span>👤 ${safeName}</span>
                 </a>
             `;
         }
@@ -552,7 +592,7 @@ function loadUserProfile() {
     }
 }
 
-function loadReviews() {
+async function loadReviews() {
     const reviewsContainer = document.getElementById("reviews");
     if (!reviewsContainer) return;
 
@@ -562,16 +602,27 @@ function loadReviews() {
         { user: "Ananya Patel", rating: 5, review: "Custom emerald wash basin transformed our master bathroom vanity completely. Super easy to clean too." }
     ];
 
+    let reviewsToShow = sampleReviews;
+    try {
+        const res = await fetch("/reviews");
+        if (res.ok) {
+            const dbReviews = await res.json();
+            if (Array.isArray(dbReviews) && dbReviews.length > 0) {
+                reviewsToShow = dbReviews;
+            }
+        }
+    } catch (e) {}
+
     let html = "";
-    sampleReviews.forEach(item => {
-        const stars = "★".repeat(item.rating);
+    reviewsToShow.forEach(item => {
+        const stars = "★".repeat(Math.min(5, Math.max(1, Number(item.rating) || 5)));
         html += `
             <div class="review-card">
                 <div class="review-header">
-                    <span class="review-author">${item.user}</span>
+                    <span class="review-author">${escapeHtml(item.user)}</span>
                     <span class="review-rating">${stars}</span>
                 </div>
-                <p style="color: #4A5568; font-size: 14px; margin: 0;">"${item.review}"</p>
+                <p style="color: #4A5568; font-size: 14px; margin: 0;">"${escapeHtml(item.review)}"</p>
             </div>
         `;
     });

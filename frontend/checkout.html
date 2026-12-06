@@ -355,38 +355,38 @@
                 <div class="co-section-label">Contact Information</div>
                 <div class="co-form-row">
                     <div class="co-form-group">
-                        <label>Full Name *</label>
-                        <input type="text" id="customerName" placeholder="e.g. Priya Sharma" required>
+                        <label for="customerName">Full Name *</label>
+                        <input type="text" id="customerName" name="customerName" placeholder="e.g. Priya Sharma" autocomplete="name" required>
                     </div>
                     <div class="co-form-group">
-                        <label>Mobile Number *</label>
-                        <input type="tel" id="mobile" placeholder="+91 98765 43210"
-                               pattern="[0-9+\s\-]{10,15}" required>
+                        <label for="mobile">Mobile Number *</label>
+                        <input type="tel" id="mobile" name="mobile" placeholder="+91 98765 43210"
+                               pattern="[0-9+\s\-]{10,15}" inputmode="tel" autocomplete="tel" required>
                     </div>
                 </div>
                 <div class="co-form-group">
-                    <label>Email Address *</label>
-                    <input type="email" id="emailField" placeholder="priya@email.com" required>
+                    <label for="emailField">Email Address *</label>
+                    <input type="email" id="emailField" name="email" placeholder="priya@email.com" autocomplete="email" required>
                 </div>
 
                 <div class="co-section-label">Delivery Address</div>
 
                 <div class="co-form-group">
-                    <label>House / Flat / Block No. *</label>
-                    <input type="text" id="houseNo" placeholder="e.g. B-204, Sunrise Apartments" required>
+                    <label for="houseNo">House / Flat / Block No. *</label>
+                    <input type="text" id="houseNo" name="houseNo" placeholder="e.g. B-204, Sunrise Apartments" autocomplete="address-line1" required>
                 </div>
                 <div class="co-form-group">
-                    <label>Street / Area / Locality *</label>
-                    <textarea id="address" placeholder="e.g. Near City Mall, MG Road" required></textarea>
+                    <label for="address">Street / Area / Locality *</label>
+                    <textarea id="address" name="address" placeholder="e.g. Near City Mall, MG Road" autocomplete="street-address" required></textarea>
                 </div>
                 <div class="co-form-row">
                     <div class="co-form-group">
-                        <label>City *</label>
-                        <input type="text" id="city" placeholder="Ahmedabad" required>
+                        <label for="city">City *</label>
+                        <input type="text" id="city" name="city" placeholder="Ahmedabad" autocomplete="address-level2" required>
                     </div>
                     <div class="co-form-group">
-                        <label>State *</label>
-                        <select id="state" required>
+                        <label for="state">State *</label>
+                        <select id="state" name="state" autocomplete="address-level1" required>
                             <option value="">Select State</option>
                             <option>Andhra Pradesh</option>
                             <option>Arunachal Pradesh</option>
@@ -426,13 +426,13 @@
                 </div>
                 <div class="co-form-row">
                     <div class="co-form-group">
-                        <label>Pincode *</label>
-                        <input type="text" id="pincode" placeholder="380001"
-                               pattern="[0-9]{6}" maxlength="6" required>
+                        <label for="pincode">Pincode *</label>
+                        <input type="text" id="pincode" name="pincode" placeholder="380001"
+                               pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="postal-code" required>
                     </div>
                     <div class="co-form-group">
-                        <label>Landmark (optional)</label>
-                        <input type="text" id="landmark" placeholder="Near City Hospital">
+                        <label for="landmark">Landmark (optional)</label>
+                        <input type="text" id="landmark" name="landmark" placeholder="Near City Hospital">
                     </div>
                 </div>
 

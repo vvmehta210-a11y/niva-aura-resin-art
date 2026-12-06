@@ -120,47 +120,53 @@ async function verifyOTP(){
         return;
     }
 
-    let email =
-    document.getElementById("email").value.trim();
+    const name = document.getElementById("firstName").value.trim();
+    const lastName = document.getElementById("lastName").value.trim();
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    const confirmPassword = document.getElementById("confirmPassword").value;
+    const otp = document.getElementById("otp").value.trim();
 
-    let otp =
-    document.getElementById("otp").value.trim();
+    if (!name || !lastName || !email || !password || !confirmPassword) {
+        alert("Please fill all fields before creating your account.");
+        return;
+    }
 
-    if(otp==""){
+    const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
+    if (!strongPassword.test(password)) {
+        alert("Password must contain:\n\nMinimum 8 characters\nUppercase Letter\nLowercase Letter\nNumber\nSpecial Character");
+        return;
+    }
 
+    if (password !== confirmPassword) {
+        alert("Passwords do not match.");
+        return;
+    }
+
+    if (otp === "") {
         alert("Please enter OTP.");
         return;
     }
 
-    const response =
-    await fetch(
-    "/verify-otp",
-    {
-        method:"POST",
+    try {
+        const response = await fetch("/verify-otp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, otp })
+        });
 
-        headers:{
-            "Content-Type":
-            "application/json"
-        },
+        const data = await response.json();
 
-        body:JSON.stringify({
-            email,
-            otp
-        })
-    });
-
-    const data =
-    await response.json();
-
-    if(data.message === "OTP Verified Successfully"){
-        clearInterval(timerInterval);
-        document.getElementById("timer").innerText = "OTP Verified Successfully!";
-        document.getElementById("timer").style.color = "green";
-        createAccount();
-
-    }else{
-
-        alert("Wrong OTP");
+        if (response.ok && data.message === "OTP Verified Successfully") {
+            clearInterval(timerInterval);
+            document.getElementById("timer").innerText = "OTP Verified Successfully!";
+            document.getElementById("timer").style.color = "green";
+            await createAccount();
+        } else {
+            alert(data.message || "Wrong or expired OTP");
+        }
+    } catch (error) {
+        alert("Cannot connect to server. Please try again.");
     }
 }
 

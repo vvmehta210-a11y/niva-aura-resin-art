@@ -400,32 +400,32 @@ function renderOrders(orders) {
         const prods = (o.products && o.products.length)
             ? o.products.map(p => `
                 <div class="order-prod-chip">
-                    <img src="${p.image || "images/resin_wall_clock.png"}" class="order-prod-img" alt="${p.product}" onerror="this.src='images/resin_wall_clock.png'">
-                    <div><div class="order-prod-name">${p.product}</div><div class="order-prod-qty">Qty: ${p.quantity}</div></div>
+                    <img src="${escapeHtml(p.image || "images/resin_wall_clock.png")}" class="order-prod-img" alt="${escapeHtml(p.product)}" onerror="this.src='images/resin_wall_clock.png'">
+                    <div><div class="order-prod-name">${escapeHtml(p.product)}</div><div class="order-prod-qty">Qty: ${Number(p.quantity) || 1}</div></div>
                 </div>`).join("")
-            : `<div class="order-prod-chip"><img src="images/resin_wall_clock.png" class="order-prod-img" alt="${o.product}"><div><div class="order-prod-name">${o.product || "Product"}</div><div class="order-prod-qty">Qty: ${o.quantity || 1}</div></div></div>`;
+            : `<div class="order-prod-chip"><img src="images/resin_wall_clock.png" class="order-prod-img" alt="${escapeHtml(o.product || "Product")}"><div><div class="order-prod-name">${escapeHtml(o.product || "Product")}</div><div class="order-prod-qty">Qty: ${Number(o.quantity) || 1}</div></div></div>`;
 
         return `
         <div class="order-item">
             <div class="order-item-header">
-                <div><div class="order-id-txt">🆔 ${o.orderId || o._id}</div><div class="order-date-txt">Placed: ${date}</div></div>
-                <span class="order-status-pill ${spCls}">${status}</span>
+                <div><div class="order-id-txt">🆔 ${escapeHtml(o.orderId || o._id)}</div><div class="order-date-txt">Placed: ${date}</div></div>
+                <span class="order-status-pill ${spCls}">${escapeHtml(status)}</span>
             </div>
             <div class="order-item-body">
                 <div class="order-products-row">${prods}</div>
                 ${o.deliveryBoyName ? `
                 <div class="order-partner-chip">
-                    <span>🏍️ Delivery Partner: <strong>${o.deliveryBoyName}</strong></span>
-                    ${o.deliveryBoyMobile ? `<span>· 📞 <a href="tel:${o.deliveryBoyMobile}" style="color:inherit; font-weight:700;">${o.deliveryBoyMobile}</a></span>` : ''}
+                    <span>🏍️ Delivery Partner: <strong>${escapeHtml(o.deliveryBoyName)}</strong></span>
+                    ${o.deliveryBoyMobile ? `<span>· 📞 <a href="tel:${escapeHtml(o.deliveryBoyMobile)}" style="color:inherit; font-weight:700;">${escapeHtml(o.deliveryBoyMobile)}</a></span>` : ''}
                     <span style="font-size:11px; font-weight:700; color:#059669; background:#D1FAE5; padding:2px 8px; border-radius:10px; margin-left:4px;">${o.status === "Delivered" ? "Delivered" : "On the way"}</span>
                 </div>
                 ` : ''}
                 <div class="order-meta-row">
                     <div>
-                        <div class="order-total">₹${total.toLocaleString("en-IN")}</div>
-                        <div class="order-method">${o.paymentMethod || "—"} · ${o.paymentStatus || "Pending"}</div>
+                        <div class="order-total">₹${Number(total).toLocaleString("en-IN")}</div>
+                        <div class="order-method">${escapeHtml(o.paymentMethod || "—")} · ${escapeHtml(o.paymentStatus || "Pending")}</div>
                     </div>
-                    <button class="track-btn" onclick="openTrackModal('${o._id}', '${o.orderId || ""}')">📍 Track Order</button>
+                    <button type="button" class="track-btn" onclick="openTrackModal('${escapeHtml(o._id)}', '${escapeHtml(o.orderId || "")}')">📍 Track Order</button>
                 </div>
             </div>
         </div>`;
@@ -558,7 +558,7 @@ function closeModal() { document.getElementById("trackModal").classList.remove("
 function closeTrackModal(e) { if (e.target === document.getElementById("trackModal")) closeModal(); }
 
 function logout() {
-    ["token","name","email","cart","customer","lastOrder"].forEach(k => localStorage.removeItem(k));
+    ["token","name","email","userLoggedIn","cart","customer","lastOrder"].forEach(k => localStorage.removeItem(k));
     window.location.href = "login.html";
 }
 </script>

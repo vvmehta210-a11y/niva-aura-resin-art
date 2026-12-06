@@ -673,16 +673,25 @@ document.addEventListener("DOMContentLoaded", () => {
     loadAvailableCoupons();
 });
 
+function escapeHtml(str) {
+    return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 /* ─── Address Preview ─────────────────── */
 function loadAddressPreview() {
     const c = JSON.parse(localStorage.getItem("customer") || "{}");
     const el = document.getElementById("addrPreview");
     if (c.name) {
         el.innerHTML = `
-            <strong>${c.name}</strong> &nbsp;|&nbsp; ${c.mobile}<br>
-            ${c.houseNo}, ${c.address}<br>
-            ${c.city}, ${c.state} – ${c.pincode}
-            ${c.landmark ? "<br><em>" + c.landmark + "</em>" : ""}
+            <strong>${escapeHtml(c.name)}</strong> &nbsp;|&nbsp; ${escapeHtml(c.mobile)}<br>
+            ${escapeHtml(c.houseNo)}, ${escapeHtml(c.address)}<br>
+            ${escapeHtml(c.city)}, ${escapeHtml(c.state)} – ${escapeHtml(c.pincode)}
+            ${c.landmark ? "<br><em>" + escapeHtml(c.landmark) + "</em>" : ""}
             <a href="checkout.html" class="py-addr-change">✏️ Change</a>
         `;
     } else {
@@ -1017,33 +1026,25 @@ async function placeOrder() {
             quantity:      cart.reduce((s, i) => s + i.quantity, 0)
         };
 
-        let createdOrderId = "NA" + Date.now();
-        let savedToBackend = false;
+        let createdOrderId = "";
 
-        try {
-            const headers = { "Content-Type": "application/json" };
-            if (token && token.trim()) {
-                headers["Authorization"] = "Bearer " + token.trim();
-            }
-
-            const res = await fetch("/order", {
-                method: "POST",
-                headers,
-                body: JSON.stringify(orderPayload)
-            });
-
-            if (res.ok) {
-                const data = await res.json();
-                if (data && data.orderId) {
-                    createdOrderId = data.orderId;
-                }
-                savedToBackend = true;
-            } else {
-                console.warn("Backend order error status:", res.status);
-            }
-        } catch (netErr) {
-            console.warn("Backend server not reachable, saving order locally:", netErr);
+        const headers = { "Content-Type": "application/json" };
+        if (token && token.trim()) {
+            headers["Authorization"] = "Bearer " + token.trim();
         }
+
+        const res = await fetch("/order", {
+            method: "POST",
+            headers,
+            body: JSON.stringify(orderPayload)
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.message || `Order could not be placed (status ${res.status})`);
+        }
+
+        createdOrderId = data.orderId || ("NA" + Date.now());
 
         // Save to localStorage for success page
         localStorage.setItem("lastOrder", JSON.stringify({
@@ -1059,15 +1060,8 @@ async function placeOrder() {
             mobile:    cust.mobile,
             date:      new Date().toLocaleDateString("en-IN", { day:"numeric", month:"long", year:"numeric" }),
             deliveryEst: calculateEstimatedDelivery(),
-            syncedWithServer: savedToBackend
+            syncedWithServer: true
         }));
-
-        // Keep local order history for offline/demo reference
-        try {
-            const localOrders = JSON.parse(localStorage.getItem("local_orders") || "[]");
-            localOrders.unshift({ ...orderPayload, orderId: createdOrderId, date: new Date().toISOString() });
-            localStorage.setItem("local_orders", JSON.stringify(localOrders));
-        } catch (e) {}
 
         // Clear cart
         localStorage.removeItem("cart");

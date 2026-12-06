@@ -242,19 +242,18 @@
                     body: JSON.stringify({ name, email, message })
                 });
 
+                const data = await response.json().catch(() => ({}));
                 if (response.ok) {
-                    const data = await response.json();
                     alert(data.message || "Message Sent Successfully!");
+                    document.getElementById("name").value = "";
+                    document.getElementById("email").value = "";
+                    document.getElementById("message").value = "";
                 } else {
-                    alert("Thank you! Your custom inquiry message has been received.");
+                    alert(data.message || "Failed to send message. Please check your details and try again.");
                 }
             } catch (err) {
-                alert("Thank you! Your custom inquiry message has been received.");
+                alert("Unable to connect to server. Please try again later.");
             }
-
-            document.getElementById("name").value = "";
-            document.getElementById("email").value = "";
-            document.getElementById("message").value = "";
         }
     </script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>

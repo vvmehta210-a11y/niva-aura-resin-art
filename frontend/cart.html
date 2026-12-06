@@ -187,22 +187,30 @@
 
             let html = "";
             cart.forEach((item, index) => {
-                let itemTotal = item.price * item.quantity;
+                let qty = Number(item.quantity) || 1;
+                let price = Number(item.price) || 0;
+                let itemTotal = price * qty;
                 total += itemTotal;
                 let img = item.image || "images/resin_wall_clock.png";
+                let safeProd = escapeHtml(item.product);
 
                 html += `
-                    <div class="cart-card-item">
+                    <div class="cart-card-item" style="flex-wrap:wrap;">
                         <div class="cart-item-left">
-                            <img src="${img}" class="cart-item-img" alt="${item.product}">
+                            <img src="${escapeHtml(img)}" class="cart-item-img" alt="${safeProd}" onerror="this.src='images/resin_wall_clock.png'">
                             <div>
-                                <div class="cart-item-title">${item.product}</div>
-                                <div class="cart-item-price">&#8377;${item.price.toLocaleString('en-IN')} × ${item.quantity}</div>
+                                <div class="cart-item-title">${safeProd}</div>
+                                <div class="cart-item-price">&#8377;${price.toLocaleString('en-IN')} × ${qty}</div>
+                                <div class="qty-control" style="margin-top:8px; display:inline-flex; align-items:center; gap:6px;">
+                                    <button type="button" class="qty-btn" aria-label="Decrease quantity" onclick="changeCartQty(${index}, -1)">-</button>
+                                    <span style="min-width:24px; text-align:center; font-weight:700;">${qty}</span>
+                                    <button type="button" class="qty-btn" aria-label="Increase quantity" onclick="changeCartQty(${index}, 1)">+</button>
+                                </div>
                             </div>
                         </div>
                         <div style="display:flex; align-items:center; gap:20px;">
                             <div style="font-size: 18px; font-weight:800; color:var(--deep-teal);">&#8377;${itemTotal.toLocaleString('en-IN')}</div>
-                            <button class="btn-remove-item" onclick="removeItem(${index})">Remove 🗑️</button>
+                            <button type="button" class="btn-remove-item" onclick="removeItem(${index})">Remove 🗑️</button>
                         </div>
                     </div>
                 `;
@@ -210,6 +218,20 @@
 
             container.innerHTML = html;
             document.getElementById("grandTotal").innerHTML = "&#8377;" + total.toLocaleString('en-IN');
+        }
+
+        function changeCartQty(index, delta) {
+            let cart = JSON.parse(localStorage.getItem("cart")) || [];
+            if (!cart[index]) return;
+            const nextQty = (Number(cart[index].quantity) || 1) + delta;
+            if (nextQty <= 0) {
+                cart.splice(index, 1);
+            } else {
+                cart[index].quantity = nextQty;
+            }
+            localStorage.setItem("cart", JSON.stringify(cart));
+            renderCartPage();
+            updateCartCount();
         }
 
         function removeItem(index) {

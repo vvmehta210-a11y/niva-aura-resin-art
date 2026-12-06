@@ -166,12 +166,12 @@
         <form id="adminLoginForm" onsubmit="handleAdminLogin(event)">
             <div class="form-group-admin">
                 <label for="username">Admin Username</label>
-                <input type="text" id="username" placeholder="Enter Admin Username" value="vatsal" required autocomplete="username">
+                <input type="text" id="username" name="username" placeholder="Enter Admin Username" required autocomplete="username">
             </div>
 
             <div class="form-group-admin">
                 <label for="password">Security Password</label>
-                <input type="password" id="password" placeholder="Enter Security Password" value="Vatsal@210" required autocomplete="current-password">
+                <input type="password" id="password" name="password" placeholder="Enter Security Password" required autocomplete="current-password">
             </div>
 
             <button type="submit" class="btn-admin-submit" id="loginBtn">
@@ -179,12 +179,11 @@
             </button>
         </form>
 
-        <div id="statusMsg"></div>
+        <div id="statusMsg" role="alert"></div>
 
         <div class="credentials-hint">
-            💡 <strong>Default Admin Credentials:</strong><br>
-            Username: <code>vatsal</code> | Password: <code>Vatsal@210</code><br>
-            <span style="font-size: 11px; opacity: 0.85;">(Also accepts: <code>admin</code> / <code>admin123</code>)</span>
+            🔒 <strong>Authorized Studio Access Only</strong><br>
+            <span style="font-size: 11px; opacity: 0.85;">Sign in with your administrator username and password.</span>
         </div>
     </div>
 
@@ -209,12 +208,7 @@
             statusMsg.innerText = "Authenticating admin credentials...";
             loginBtn.disabled = true;
 
-            // Known admin credentials matchers
-            const isValidCredential = (usernameInput === "vatsal" && passwordInput === "Vatsal@210") ||
-                                      (usernameInput === "admin" && passwordInput === "admin123");
-
             try {
-                // Attempt server authentication first
                 const response = await fetch("/admin/login", {
                     method: "POST",
                     headers: {
@@ -223,8 +217,8 @@
                     body: JSON.stringify({ username: usernameInput, password: passwordInput })
                 });
 
-                if (response.ok) {
-                    const data = await response.json();
+                const data = await response.json().catch(() => ({}));
+                if (response.ok && data.token) {
                     localStorage.setItem("adminToken", data.token);
                     localStorage.setItem("adminLoggedIn", "true");
                     localStorage.setItem("adminUser", usernameInput);
@@ -233,46 +227,18 @@
                     statusMsg.innerText = "✅ Login Successful! Redirecting...";
                     setTimeout(() => {
                         window.location.href = "admin.html";
-                    }, 600);
-                    return;
-                } else {
-                    const errorData = await response.json().catch(() => ({}));
-                    if (isValidCredential) {
-                        // Fallback login if backend returns non-ok for valid credentials
-                        grantLocalAdminSession(usernameInput);
-                        return;
-                    }
-                    statusMsg.className = "error-text";
-                    statusMsg.innerText = errorData.message || "Invalid Username or Password. Please try vatsal / Vatsal@210";
-                    loginBtn.disabled = false;
+                    }, 500);
                     return;
                 }
+
+                statusMsg.className = "error-text";
+                statusMsg.innerText = data.message || "Invalid Admin Username or Password.";
+                loginBtn.disabled = false;
             } catch (networkError) {
-                console.warn("Backend API unavailable. Attempting offline fallback check.");
-                
-                if (isValidCredential) {
-                    grantLocalAdminSession(usernameInput);
-                } else {
-                    statusMsg.className = "error-text";
-                    statusMsg.innerText = "Invalid Admin Credentials. (Hint: vatsal / Vatsal@210)";
-                    loginBtn.disabled = false;
-                }
+                statusMsg.className = "error-text";
+                statusMsg.innerText = "Cannot reach authentication server. Please try again.";
+                loginBtn.disabled = false;
             }
-        }
-
-        function grantLocalAdminSession(username) {
-            const statusMsg = document.getElementById("statusMsg");
-            // Generate a demo JWT-like token for offline mode
-            const mockToken = "mock_admin_token_" + Date.now();
-            localStorage.setItem("adminToken", mockToken);
-            localStorage.setItem("adminLoggedIn", "true");
-            localStorage.setItem("adminUser", username);
-
-            statusMsg.className = "success-text";
-            statusMsg.innerText = "✅ Admin Authenticated! Opening Dashboard...";
-            setTimeout(() => {
-                window.location.href = "admin.html";
-            }, 600);
         }
     </script>
 </body>

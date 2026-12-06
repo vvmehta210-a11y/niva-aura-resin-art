@@ -2,17 +2,37 @@ const mongoose = require("mongoose");
 
 const productSchema = new mongoose.Schema({
 
-    name: String,
+    name: {
+        type: String,
+        required: true,
+        trim: true
+    },
 
-    price: Number,
+    price: {
+        type: Number,
+        required: true,
+        min: 0
+    },
 
     images: [String],
 
-    category: String,
+    category: {
+        type: String,
+        trim: true,
+        default: "Resin Art"
+    },
+
+    rating: {
+        type: Number,
+        default: 5.0,
+        min: 0,
+        max: 5
+    },
 
     stock: {
         type: Number,
-        default: 5
+        default: 5,
+        min: 0
     },
 
     stockStatus: {

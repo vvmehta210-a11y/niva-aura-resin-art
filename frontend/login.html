@@ -23,16 +23,20 @@
         <h2>Customer Portal Login</h2>
 
         <form onsubmit="handleUserLogin(event)">
-            <input type="email" id="email" placeholder="Enter Email Address" required autocomplete="email">
-            <input type="password" id="password" placeholder="Enter Account Password" required autocomplete="current-password">
+            <label for="email" class="visually-hidden">Email Address</label>
+            <input type="email" id="email" name="email" placeholder="Enter Email Address" required autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false">
+            <label for="password" class="visually-hidden">Password</label>
+            <input type="password" id="password" name="password" placeholder="Enter Account Password" required autocomplete="current-password">
 
             <div style="text-align: left; margin: 12px 0; font-size: 13px; color: #64748B;">
                 <label style="cursor: pointer;">
-                    <input type="checkbox" onclick="togglePassword()" style="width: auto; margin: 0 6px 0 0;"> Show Password
+                    <input type="checkbox" id="showPassToggle" onclick="togglePassword()" style="width: auto; margin: 0 6px 0 0;"> Show Password
                 </label>
             </div>
 
-            <button type="submit">
+            <div id="loginErrorMsg" role="alert" style="color:#DC2626; font-size:13px; font-weight:600; margin-bottom:8px; display:none;"></div>
+
+            <button type="submit" id="loginSubmitBtn">
                 Login To Account 🔐
             </button>
         </form>
@@ -62,8 +66,15 @@
 
         async function handleUserLogin(event) {
             event.preventDefault();
-            let email = document.getElementById("email").value.trim();
-            let password = document.getElementById("password").value.trim();
+            const email = document.getElementById("email").value.trim();
+            const password = document.getElementById("password").value.trim();
+            const errEl = document.getElementById("loginErrorMsg");
+            const btn = document.getElementById("loginSubmitBtn");
+
+            errEl.style.display = "none";
+            errEl.textContent = "";
+            btn.disabled = true;
+            btn.textContent = "Logging in...";
 
             try {
                 const response = await fetch("/login", {
@@ -76,24 +87,21 @@
                 if (response.ok) {
                     localStorage.setItem("token", data.token);
                     localStorage.setItem("name", data.name || email.split("@")[0]);
-                    localStorage.setItem("email", email);
+                    localStorage.setItem("email", email.toLowerCase());
                     localStorage.setItem("userLoggedIn", "true");
 
-                    alert("Login Successful! Welcome back.");
                     window.location.href = "account.html";
                     return;
                 } else {
-                    alert(data.message || "Invalid Email or Password");
+                    errEl.textContent = data.message || "Invalid Email or Password";
+                    errEl.style.display = "block";
                 }
             } catch (error) {
-                // Fallback login for demo
-                localStorage.setItem("name", email.split("@")[0]);
-                localStorage.setItem("email", email);
-                localStorage.setItem("token", "demo_user_token");
-                localStorage.setItem("userLoggedIn", "true");
-
-                alert("Logged in (Demo Session)");
-                window.location.href = "account.html";
+                errEl.textContent = "Cannot connect to server. Please check your connection and try again.";
+                errEl.style.display = "block";
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "Login To Account 🔐";
             }
         }
     </script>

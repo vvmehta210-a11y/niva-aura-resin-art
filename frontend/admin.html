@@ -403,9 +403,25 @@
         // Guard check
         const token = localStorage.getItem("adminToken");
         const isLoggedIn = localStorage.getItem("adminLoggedIn");
-        if (!token && !isLoggedIn) {
-            alert("Security Alert: Please log in with admin credentials.");
+        if (!token || !isLoggedIn) {
             window.location.href = "admin-login.html";
+        }
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+        function handleAdminAuthFailure(res) {
+            if (res && (res.status === 401 || res.status === 403)) {
+                localStorage.removeItem("adminToken");
+                localStorage.removeItem("adminLoggedIn");
+                window.location.href = "admin-login.html";
+                return true;
+            }
+            return false;
         }
     </script>
 
@@ -709,56 +725,70 @@
             window.location.href = "admin-login.html";
         }
 
-        function loadAdminProducts() {
+        let adminProductsCache = [];
+
+        async function loadAdminProducts() {
+            let dbProds = [];
+            try {
+                const res = await fetch("/products");
+                if (res.ok) {
+                    const data = await res.json();
+                    if (Array.isArray(data)) dbProds = data;
+                }
+            } catch (e) {
+                console.warn("Could not fetch DB products:", e);
+            }
+
             let customProds = JSON.parse(localStorage.getItem("custom_products")) || [];
             let adminProds = JSON.parse(localStorage.getItem("admin_products")) || [];
 
-            const defaults = [
-                { _id: "p1", name: "Ocean Wave Resin Wall Clock", price: 3499, category: "Wall Clocks", stock: 3, stockStatus: "Only few left", images: ["images/resin_wall_clock.png"] },
-                { _id: "p2", name: "Pressed Botanical Resin Coasters Set", price: 1299, category: "Coasters", stock: 12, stockStatus: "In Stock", images: ["images/resin_coasters.png"] },
-                { _id: "p3", name: "Emerald & Gold Leaf Resin Wash Basin", price: 14999, category: "Wash Basins", stock: 2, stockStatus: "Only 2 left", images: ["images/resin_wash_basin.png"] },
-                { _id: "p4", name: "Custom Initial Floral Resin Keychain", price: 399, category: "Keychains", stock: 25, stockStatus: "In Stock", images: ["images/resin_keychain.png"] },
-                { _id: "p5", name: "Gold Foil & Sapphire Desk Nameplate", price: 2199, category: "Nameplates", stock: 4, stockStatus: "Only few left", images: ["images/resin_nameplate.png"] }
-            ];
-
             const combinedMap = new Map();
-            [...customProds, ...adminProds, ...defaults].forEach(p => {
-                if (p.name && !combinedMap.has(p.name)) {
-                    combinedMap.set(p.name, p);
+            dbProds.forEach(p => {
+                if (p && p.name) combinedMap.set(p.name, { ...p, fromDb: true });
+            });
+            [...customProds, ...adminProds].forEach(p => {
+                if (p && p.name && !combinedMap.has(p.name)) {
+                    combinedMap.set(p.name, { ...p, fromDb: false });
                 }
             });
 
             const allProducts = Array.from(combinedMap.values());
+            adminProductsCache = allProducts;
             document.getElementById("statProductsCount").innerText = allProducts.length;
 
+            if (allProducts.length === 0) {
+                document.getElementById("productList").innerHTML = `<p style="color:#64748B; font-size:14px;">No products in catalog yet. Add your first resin creation above.</p>`;
+                return;
+            }
+
             let html = "";
-            allProducts.forEach(p => {
+            allProducts.forEach((p, idx) => {
                 const img = (p.images && p.images.length > 0) ? p.images[0] : 'images/no-image.png';
                 const stockCount = p.stock !== undefined ? p.stock : 3;
                 let stockStatus = p.stockStatus || (stockCount <= 3 ? "Only few left" : "In Stock");
                 const isLow = stockStatus.toLowerCase().includes("few") || stockStatus.toLowerCase().includes("1 left") || stockStatus.toLowerCase().includes("2 left") || (stockCount > 0 && stockCount <= 3);
                 const isOut = stockStatus.toLowerCase().includes("out") || stockCount === 0;
                 const badgeCls = isOut ? "out" : (isLow ? "low" : "in");
-                const badgeLabel = isOut ? "⚠️ Out of Stock" : (isLow ? `🔥 ${stockStatus}` : `✓ ${stockStatus}`);
+                const badgeLabel = isOut ? "⚠️ Out of Stock" : (isLow ? `🔥 ${escapeHtml(stockStatus)}` : `✓ ${escapeHtml(stockStatus)}`);
 
                 html += `
-                    <div style="background:#F8FAFC; border:1px solid #E2E8F0; padding:16px; border-radius:12px; display:flex; gap:14px; align-items:center;">
-                        <img src="${img}" style="width:70px; height:70px; object-fit:cover; border-radius:8px;">
-                        <div style="flex:1;">
-                            <h4 style="font-size:15px; margin-bottom:4px; color:#0A3C4A;">${p.name}</h4>
-                            <div style="font-size:12px; color:#7F8C8D;">Category: ${p.category || 'Resin'}</div>
-                            <div style="font-weight:800; color:#D4AF37; font-size:14px; margin-top:2px;">₹${p.price}</div>
+                    <div style="background:#F8FAFC; border:1px solid #E2E8F0; padding:16px; border-radius:12px; display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+                        <img src="${escapeHtml(img)}" alt="${escapeHtml(p.name)}" style="width:70px; height:70px; object-fit:cover; border-radius:8px;" onerror="this.src='images/no-image.png'">
+                        <div style="flex:1; min-width:180px;">
+                            <h4 style="font-size:15px; margin-bottom:4px; color:#0A3C4A;">${escapeHtml(p.name)}</h4>
+                            <div style="font-size:12px; color:#7F8C8D;">Category: ${escapeHtml(p.category || 'Resin Art')}</div>
+                            <div style="font-weight:800; color:#D4AF37; font-size:14px; margin-top:2px;">₹${Number(p.price || 0).toLocaleString("en-IN")}</div>
                             <div style="margin-top:6px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                 <span class="admin-stock-badge ${badgeCls}">${badgeLabel}</span>
                                 <span style="font-size:11px; color:#64748B; font-weight:700;">(${stockCount} pcs)</span>
                                 <div style="display:inline-flex; gap:3px; margin-left:auto;">
-                                    <button class="btn-stock-adjust" onclick="adjustProductStock('${p.name}', 1)" title="Add 1 piece">+</button>
-                                    <button class="btn-stock-adjust" onclick="adjustProductStock('${p.name}', -1)" title="Remove 1 piece">-</button>
-                                    <button class="btn-stock-toggle" onclick="toggleProductStockStatus('${p.name}')" title="Change stock status">Status</button>
+                                    <button type="button" class="btn-stock-adjust" onclick="adjustProductStock(${idx}, 1)" title="Add 1 piece">+</button>
+                                    <button type="button" class="btn-stock-adjust" onclick="adjustProductStock(${idx}, -1)" title="Remove 1 piece">-</button>
+                                    <button type="button" class="btn-stock-toggle" onclick="toggleProductStockStatus(${idx})" title="Change stock status">Status</button>
                                 </div>
                             </div>
                         </div>
-                        <button class="btn-delete-prod" onclick="deleteAdminProduct('${p.name}')">Delete</button>
+                        <button type="button" class="btn-delete-prod" onclick="deleteAdminProduct(${idx})">Delete</button>
                     </div>
                 `;
             });
@@ -766,44 +796,54 @@
             document.getElementById("productList").innerHTML = html;
         }
 
-        function adjustProductStock(prodName, delta) {
-            let customProds = JSON.parse(localStorage.getItem("custom_products")) || [];
-            let found = customProds.find(p => p.name === prodName);
-            if (!found) {
-                // If it was a default, make a copy in customProds
-                let adminProds = JSON.parse(localStorage.getItem("admin_products")) || [];
-                found = adminProds.find(p => p.name === prodName) || { name: prodName, stock: 3 };
-                customProds.unshift({ ...found });
-                found = customProds[0];
-            }
-            found.stock = Math.max(0, (found.stock !== undefined ? found.stock : 3) + delta);
-            if (found.stock === 0) {
-                found.stockStatus = "Out of Stock";
-            } else if (found.stock <= 3) {
-                found.stockStatus = "Only few left";
+        async function persistProductStock(prod, newStock, newStatus) {
+            if (prod.fromDb && prod._id) {
+                const admToken = localStorage.getItem("adminToken");
+                const res = await fetch(`/admin/product/${prod._id}/stock`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${admToken}` },
+                    body: JSON.stringify({ stock: newStock, stockStatus: newStatus })
+                });
+                if (handleAdminAuthFailure(res)) return;
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert(err.message || "Failed to update stock.");
+                    return;
+                }
             } else {
-                found.stockStatus = "In Stock";
+                let customProds = JSON.parse(localStorage.getItem("custom_products")) || [];
+                const found = customProds.find(p => p.name === prod.name);
+                if (found) {
+                    found.stock = newStock;
+                    found.stockStatus = newStatus;
+                    localStorage.setItem("custom_products", JSON.stringify(customProds));
+                }
             }
-            localStorage.setItem("custom_products", JSON.stringify(customProds));
             loadAdminProducts();
         }
 
-        function toggleProductStockStatus(prodName) {
-            let customProds = JSON.parse(localStorage.getItem("custom_products")) || [];
-            let found = customProds.find(p => p.name === prodName);
-            if (!found) {
-                found = { name: prodName, stock: 3, stockStatus: "Only few left" };
-                customProds.unshift(found);
-            }
+        async function adjustProductStock(idx, delta) {
+            const prod = adminProductsCache[idx];
+            if (!prod) return;
+            const nextStock = Math.max(0, (prod.stock !== undefined ? Number(prod.stock) : 3) + delta);
+            let nextStatus = "In Stock";
+            if (nextStock === 0) nextStatus = "Out of Stock";
+            else if (nextStock <= 3) nextStatus = "Only few left";
+            await persistProductStock(prod, nextStock, nextStatus);
+        }
+
+        async function toggleProductStockStatus(idx) {
+            const prod = adminProductsCache[idx];
+            if (!prod) return;
             const statuses = ["Only few left", "In Stock", "Only 1 left", "Out of Stock"];
-            let curIdx = statuses.indexOf(found.stockStatus || "In Stock");
-            found.stockStatus = statuses[(curIdx + 1) % statuses.length];
-            if (found.stockStatus === "Out of Stock") found.stock = 0;
-            else if (found.stockStatus === "Only 1 left") found.stock = 1;
-            else if (found.stockStatus === "Only few left" && (found.stock === 0 || found.stock > 3)) found.stock = 3;
-            else if (found.stockStatus === "In Stock" && found.stock < 4) found.stock = 10;
-            localStorage.setItem("custom_products", JSON.stringify(customProds));
-            loadAdminProducts();
+            const curIdx = statuses.indexOf(prod.stockStatus || "In Stock");
+            const nextStatus = statuses[(curIdx + 1) % statuses.length];
+            let nextStock = prod.stock !== undefined ? Number(prod.stock) : 3;
+            if (nextStatus === "Out of Stock") nextStock = 0;
+            else if (nextStatus === "Only 1 left") nextStock = 1;
+            else if (nextStatus === "Only few left" && (nextStock === 0 || nextStock > 3)) nextStock = 3;
+            else if (nextStatus === "In Stock" && nextStock < 4) nextStock = 10;
+            await persistProductStock(prod, nextStock, nextStatus);
         }
 
         async function handleAddProduct(event) {
@@ -812,22 +852,21 @@
             const price = Number(document.getElementById("prodPrice").value);
             const category = document.getElementById("prodCategory").value;
             const badge = document.getElementById("prodBadge").value.trim() || "Admin Upload";
-            const stock = Number(document.getElementById("prodStock")?.value) || 3;
+            const stock = document.getElementById("prodStock")?.value !== "" ? Number(document.getElementById("prodStock")?.value) : 3;
             const stockStatus = document.getElementById("prodStockStatus")?.value || "Only few left";
             const description = document.getElementById("prodDesc").value.trim() || "Exclusive handcrafted epoxy resin piece.";
             let imageUrl = document.getElementById("prodImage").value.trim();
             const fileInput = document.getElementById("prodFileInput");
 
-            const processProductSave = (finalImageUrl) => {
+            const processProductSave = async (finalImageUrl) => {
                 const newProduct = {
-                    id: "adm_" + Date.now(),
-                    name: name,
-                    price: price,
-                    category: category,
-                    badge: badge,
-                    stock: stock,
-                    stockStatus: stockStatus,
-                    description: description,
+                    name,
+                    price,
+                    category,
+                    badge,
+                    stock,
+                    stockStatus,
+                    description,
                     specs: [
                         "Material: High Quality Epoxy Resin",
                         "Category: " + category,
@@ -837,28 +876,31 @@
                     images: [finalImageUrl || "images/resin_wall_clock.png"]
                 };
 
-                // Save to custom_products in localStorage so index.html displays it instantly
-                let customProducts = JSON.parse(localStorage.getItem("custom_products")) || [];
-                customProducts.unshift(newProduct);
-                localStorage.setItem("custom_products", JSON.stringify(customProducts));
+                const admToken = localStorage.getItem("adminToken");
+                try {
+                    const res = await fetch("/add-product", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Authorization": `Bearer ${admToken}`
+                        },
+                        body: JSON.stringify(newProduct)
+                    });
+                    if (handleAdminAuthFailure(res)) return;
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        alert(data.message || "Failed to save product to database.");
+                        return;
+                    }
+                } catch (err) {
+                    alert("Network error: could not save product to server.");
+                    return;
+                }
 
-                // Also attempt backend POST if backend server is online
-                const token = localStorage.getItem("adminToken");
-                fetch("/add-product", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "Authorization": `Bearer ${token}`
-                    },
-                    body: JSON.stringify(newProduct)
-                }).catch(() => {});
-
-                // Show Sync Banner
                 const banner = document.getElementById("syncStatus");
-                document.getElementById("syncText").innerText = `✅ "${name}" published (${stockStatus}, ${stock} pcs)! Automatically visible on live website.`;
+                document.getElementById("syncText").innerText = `✅ "${name}" saved to MongoDB (${stockStatus}, ${stock} pcs)! Live on website.`;
                 banner.style.display = "flex";
 
-                // Clear Form
                 document.getElementById("prodName").value = "";
                 document.getElementById("prodPrice").value = "";
                 document.getElementById("prodBadge").value = "";
@@ -866,7 +908,7 @@
                 document.getElementById("prodImage").value = "";
                 if (fileInput) fileInput.value = "";
 
-                loadAdminProducts();
+                await loadAdminProducts();
             };
 
             if (fileInput && fileInput.files && fileInput.files[0]) {
@@ -876,87 +918,102 @@
                 };
                 reader.readAsDataURL(fileInput.files[0]);
             } else {
-                processProductSave(imageUrl || "images/resin_wall_clock.png");
+                await processProductSave(imageUrl || "images/resin_wall_clock.png");
             }
         }
 
-        function deleteAdminProduct(prodName) {
-            if (!confirm(`Are you sure you want to delete "${prodName}" from catalog?`)) return;
+        async function deleteAdminProduct(idx) {
+            const prod = adminProductsCache[idx];
+            if (!prod) return;
+            if (!confirm(`Are you sure you want to delete "${prod.name}" from catalog?`)) return;
+
+            if (prod.fromDb && prod._id) {
+                const admToken = localStorage.getItem("adminToken");
+                try {
+                    const res = await fetch(`/delete-product/${prod._id}`, {
+                        method: "DELETE",
+                        headers: { "Authorization": `Bearer ${admToken}` }
+                    });
+                    if (handleAdminAuthFailure(res)) return;
+                    if (!res.ok) {
+                        const err = await res.json().catch(() => ({}));
+                        alert(err.message || "Failed to delete product.");
+                        return;
+                    }
+                } catch (e) {
+                    alert("Network error: could not delete product.");
+                    return;
+                }
+            }
 
             let customProducts = JSON.parse(localStorage.getItem("custom_products")) || [];
-            customProducts = customProducts.filter(p => p.name !== prodName);
+            customProducts = customProducts.filter(p => p.name !== prod.name);
             localStorage.setItem("custom_products", JSON.stringify(customProducts));
 
             let adminProducts = JSON.parse(localStorage.getItem("admin_products")) || [];
-            adminProducts = adminProducts.filter(p => p.name !== prodName);
+            adminProducts = adminProducts.filter(p => p.name !== prod.name);
             localStorage.setItem("admin_products", JSON.stringify(adminProducts));
 
-            loadAdminProducts();
-            alert(`"${prodName}" removed from catalog.`);
+            await loadAdminProducts();
         }
 
         async function loadAdminCustomers() {
-            let users = [];
+            const table = document.getElementById("customerTable");
             try {
-                const token = localStorage.getItem("adminToken");
+                const admToken = localStorage.getItem("adminToken");
                 const response = await fetch("/users", {
-                    headers: { "Authorization": `Bearer ${token}` }
+                    headers: { "Authorization": `Bearer ${admToken}` }
                 });
-                if (response.ok) users = await response.json();
-            } catch (e) {}
-
-            if (!users || users.length === 0) {
-                users = [
-                    { name: "Priya Sharma", email: "priya.sharma@gmail.com" },
-                    { name: "Rohan Mehta", email: "rohan.m@gmail.com" },
-                    { name: "Ananya Patel", email: "ananya.patel@gmail.com" },
-                    { name: "Vatsal Mehta", email: "vvmehta210@gmail.com" }
-                ];
-            }
-
-            document.getElementById("statCustomersCount").innerText = users.length;
-            let html = "";
-            users.forEach(u => {
-                html += `
+                if (handleAdminAuthFailure(response)) return;
+                if (!response.ok) {
+                    table.innerHTML = '<tr><td colspan="3" style="color:#DC2626;">Could not load customers.</td></tr>';
+                    return;
+                }
+                const users = await response.json();
+                document.getElementById("statCustomersCount").innerText = users.length;
+                if (!users.length) {
+                    table.innerHTML = '<tr><td colspan="3" style="color:#64748B;">No registered customers yet.</td></tr>';
+                    return;
+                }
+                table.innerHTML = users.map(u => `
                     <tr>
-                        <td style="font-weight:600; color:#2C3E50;">${u.name || 'Customer'}</td>
-                        <td>${u.email}</td>
+                        <td style="font-weight:600; color:#2C3E50;">${escapeHtml(u.name || 'Customer')}</td>
+                        <td>${escapeHtml(u.email)}</td>
                         <td><span style="background:#DCFCE7; color:#15803D; font-size:11px; font-weight:700; padding:3px 10px; border-radius:10px;">Active</span></td>
                     </tr>
-                `;
-            });
-            document.getElementById("customerTable").innerHTML = html;
+                `).join("");
+            } catch (e) {
+                table.innerHTML = '<tr><td colspan="3" style="color:#DC2626;">Server unreachable.</td></tr>';
+            }
         }
 
         async function loadAdminLogins() {
-            let history = [];
+            const table = document.getElementById("loginTable");
             try {
-                const token = localStorage.getItem("adminToken");
+                const admToken = localStorage.getItem("adminToken");
                 const response = await fetch("/login-history", {
-                    headers: { "Authorization": `Bearer ${token}` }
+                    headers: { "Authorization": `Bearer ${admToken}` }
                 });
-                if (response.ok) history = await response.json();
-            } catch (e) {}
-
-            if (!history || history.length === 0) {
-                history = [
-                    { email: "vvmehta210@gmail.com", loginTime: new Date().toISOString() },
-                    { email: "priya.sharma@gmail.com", loginTime: new Date(Date.now() - 3600000).toISOString() },
-                    { email: "rohan.m@gmail.com", loginTime: new Date(Date.now() - 86400000).toISOString() }
-                ];
-            }
-
-            document.getElementById("statLoginsCount").innerText = history.length;
-            let html = "";
-            history.forEach(item => {
-                html += `
+                if (handleAdminAuthFailure(response)) return;
+                if (!response.ok) {
+                    table.innerHTML = '<tr><td colspan="2" style="color:#DC2626;">Could not load login history.</td></tr>';
+                    return;
+                }
+                const history = await response.json();
+                document.getElementById("statLoginsCount").innerText = history.length;
+                if (!history.length) {
+                    table.innerHTML = '<tr><td colspan="2" style="color:#64748B;">No customer logins recorded yet.</td></tr>';
+                    return;
+                }
+                table.innerHTML = history.map(item => `
                     <tr>
-                        <td style="font-weight:600;">${item.email}</td>
+                        <td style="font-weight:600;">${escapeHtml(item.email)}</td>
                         <td style="color:#64748B;">${new Date(item.loginTime).toLocaleString()}</td>
                     </tr>
-                `;
-            });
-            document.getElementById("loginTable").innerHTML = html;
+                `).join("");
+            } catch (e) {
+                table.innerHTML = '<tr><td colspan="2" style="color:#DC2626;">Server unreachable.</td></tr>';
+            }
         }
 
         /* ═══════════════════════════════════

@@ -2,16 +2,30 @@ const mongoose = require("mongoose");
 
 const userSchema = new mongoose.Schema({
 
-    name: String,
+    name: {
+        type: String,
+        required: true,
+        trim: true
+    },
 
-    lastName: String,
+    lastName: {
+        type: String,
+        trim: true,
+        default: ""
+    },
 
     email: {
         type: String,
-        unique: true
+        required: true,
+        unique: true,
+        trim: true,
+        lowercase: true
     },
 
-    password: String,
+    password: {
+        type: String,
+        required: true
+    },
 
     verified: {
         type: Boolean,
