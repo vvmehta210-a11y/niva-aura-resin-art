@@ -308,11 +308,6 @@ app.use(helmet({
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false
 }));
-app.use(rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 300,
-    skip: (req) => /\.(css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|html)$/i.test(req.path) || req.path === "/"
-}));
 app.use(cors({
     origin: process.env.FRONTEND_URL || "*",
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
@@ -325,7 +320,7 @@ if (!fs.existsSync(uploadDir)) {
 }
 app.use("/uploads", express.static(uploadDir));
 
-// Serve frontend static files
+// Serve frontend static files BEFORE API rate limiter so browsing pages never triggers 429
 const frontendDir = path.join(__dirname, "../frontend");
 app.use(express.static(frontendDir));
 
@@ -333,6 +328,12 @@ app.use(express.static(frontendDir));
 app.get("/", (req, res) => {
     res.sendFile(path.join(frontendDir, "index.html"));
 });
+
+app.use(rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 500,
+    message: { message: "Too many requests, please try again later." }
+}));
 
 function requireDb(req, res, next) {
     if (mongoose.connection.readyState !== 1) {

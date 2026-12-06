@@ -57,29 +57,28 @@ async function sendOTP() {
         return;
     }
 
+    const otpBtn = document.querySelector(".otp-btn");
+    const originalBtnText = otpBtn ? otpBtn.innerText : "";
+    if (otpBtn) {
+        otpBtn.disabled = true;
+        otpBtn.innerText = "Sending OTP...";
+    }
+
     try {
+        const response = await fetch("/send-otp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email })
+        });
 
-        const response = await fetch(
-            "/send-otp",
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ email })
-            }
-        );
-
-        const data = await response.json();
-
-        console.log("Response:", data);
+        const data = await response.json().catch(() => ({}));
 
         if (!response.ok) {
-            alert(data.message || "Server Error");
+            alert(data.message || "Failed to send OTP.");
             return;
         }
 
-        alert(data.message);
+        alert(data.message || "OTP Sent Successfully");
 
         // Start countdown timer (60 seconds)
         clearInterval(timerInterval);
@@ -111,6 +110,11 @@ async function sendOTP() {
         console.error("Fetch Error:", error);
         alert("Cannot connect to backend server.");
 
+    } finally {
+        if (otpBtn) {
+            otpBtn.disabled = false;
+            otpBtn.innerText = originalBtnText || "Send OTP 📩";
+        }
     }
 }
 async function verifyOTP(){
