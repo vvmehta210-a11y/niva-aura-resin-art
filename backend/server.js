@@ -23,13 +23,137 @@ const app = express();
 app.set("trust proxy", 1);
 const Contact = require("./models/Contact");
 const Product = require("./models/Product");
-mongoose.connect(process.env.MONGO_URI)
-.then(() => {
-    console.log("MongoDB Connected");
-})
-.catch((err) => {
-    console.log(err);
-});
+const DEFAULT_SEED_PRODUCTS = [
+    {
+        name: "Ocean Wave Resin Wall Clock",
+        category: "Wall Clocks",
+        price: 3499,
+        badge: "Best Seller",
+        stock: 3,
+        stockStatus: "Only few left",
+        description: "Handcrafted 14-inch circular wall clock featuring multi-layer deep ocean resin waves with gold Roman numerals and high-torque silent sweep mechanism.",
+        specs: [
+            "Material: Premium Epoxy Resin & MDF",
+            "Diameter: 14 Inches (35 cm)",
+            "Movement: Silent Quartz Sweep",
+            "Finish: Crystal Clear Mirror Gloss",
+            "Accents: Hand-applied 24K Gold Foil"
+        ],
+        images: ["images/resin_wall_clock.png"]
+    },
+    {
+        name: "Pressed Botanical Resin Coasters Set",
+        category: "Coasters",
+        price: 1299,
+        badge: "Handcrafted",
+        stock: 12,
+        stockStatus: "In Stock",
+        description: "Set of 4 hexagonal crystal-clear resin coasters containing real preserved wildflowers, gold leaf edges, and non-slip protective backing.",
+        specs: [
+            "Includes: Set of 4 Coasters + Wooden Holder",
+            "Heat Resistance: Up to 90°C",
+            "Features: Anti-scratch silicone feet",
+            "Safe: Non-toxic Food Grade Resin"
+        ],
+        images: ["images/resin_coasters.png"]
+    },
+    {
+        name: "Emerald & Gold Leaf Resin Wash Basin",
+        category: "Wash Basins",
+        price: 14999,
+        badge: "Luxury Edition",
+        stock: 2,
+        stockStatus: "Only 2 left",
+        description: "Luxury designer countertop wash basin cast from deep emerald green liquid resin with floating gold flakes and scratch-resistant glaze.",
+        specs: [
+            "Dimensions: 16 x 16 x 5.5 inches",
+            "Finish: Stain & UV Scratch Resistant",
+            "Drainage: Standard Pop-up Drain Compatible",
+            "Warranty: 5 Years Surface Coating"
+        ],
+        images: ["images/resin_wash_basin.png"]
+    },
+    {
+        name: "Custom Initial Floral Resin Keychain",
+        category: "Keychains",
+        price: 399,
+        badge: "Popular Gift",
+        stock: 15,
+        stockStatus: "In Stock",
+        description: "Personalized alphabet letter keychain filled with blush pink dried flower petals, gold glitter dust, and heavy-duty gold alloy ring.",
+        specs: [
+            "Height: 4 cm (Letter height)",
+            "Hardware: Gold Plated Keyring + Clip",
+            "Customization: Any A-Z Initial Available",
+            "Durability: Non-yellowing Crystal Resin"
+        ],
+        images: ["images/resin_keychain.png"]
+    },
+    {
+        name: "Gold Foil & Sapphire Desk Nameplate",
+        category: "Nameplates",
+        price: 2199,
+        badge: "Custom Made",
+        stock: 4,
+        stockStatus: "Only few left",
+        description: "Premium executive desk nameplate with deep sapphire resin waves, custom laser-etched gold acrylic lettering, and solid mahogany base.",
+        specs: [
+            "Dimensions: 10 x 3 x 2.5 inches",
+            "Base: Solid Teak / Mahogany Wood",
+            "Text: Custom 3D Acrylic Engraving",
+            "Finish: High Polish Gloss Resin"
+        ],
+        images: ["images/resin_nameplate.png"]
+    },
+    {
+        name: "Celestial Turquoise Geode Resin Art",
+        category: "Custom Gifts",
+        price: 4999,
+        badge: "Featured Art",
+        stock: 3,
+        stockStatus: "Only few left",
+        description: "3D textured geode wall art piece featuring real quartz crystals, turquoise metallic resin poured layers, and polished gold metallic veining.",
+        specs: [
+            "Size: 18 x 24 Inches Canvas",
+            "Materials: Quartz Crystals, Glitter & Resin",
+            "Hanging: Pre-installed Heavy-Duty Hooks",
+            "Authenticity: Hand-signed by Artist"
+        ],
+        images: ["images/resin-bg.jpg"]
+    }
+];
+
+async function seedDefaultProducts() {
+    try {
+        const count = await Product.countDocuments();
+        if (count === 0) {
+            await Product.insertMany(DEFAULT_SEED_PRODUCTS);
+            console.log("Seeded default products into MongoDB");
+        }
+    } catch (err) {
+        console.error("Product seed error:", err.message);
+    }
+}
+
+let dbLastError = null;
+if (!process.env.MONGO_URI) {
+    dbLastError = "MONGO_URI environment variable is not set";
+    console.error("Database Error:", dbLastError);
+} else {
+    mongoose.connect(process.env.MONGO_URI, {
+        dbName: "nivaaura",
+        serverSelectionTimeoutMS: 10000
+    })
+    .then(async () => {
+        dbLastError = null;
+        console.log("MongoDB Connected:", mongoose.connection.name);
+        await seedDefaultProducts();
+    })
+    .catch((err) => {
+        dbLastError = err.message;
+        console.error("MongoDB Connection Error:", err.message);
+    });
+}
 const dns = require("dns");
 
 dns.setDefaultResultOrder("ipv4first");
@@ -38,30 +162,39 @@ const transporter = nodemailer.createTransport({
     host: "smtp.gmail.com",
     port: 587,
     secure: false,
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+    socketTimeout: 5000,
     auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS
     }
 });
-transporter.verify((error, success) => {
-    if (error) {
-        console.error("SMTP Error:", error);
-    } else {
-        console.log("SMTP Server Ready");
-    }
-});
+if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+    transporter.verify((error) => {
+        if (error) {
+            console.error("SMTP Error:", error.message);
+        } else {
+            console.log("SMTP Server Ready");
+        }
+    });
+}
 let otpStore = {};
-app.use(helmet());
+app.use(helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false
+}));
 app.use(rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 100
+    max: 300,
+    skip: (req) => /\.(css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|html)$/i.test(req.path) || req.path === "/"
 }));
 app.use(cors({
     origin: process.env.FRONTEND_URL || "*",
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     credentials: true
 }));
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 const uploadDir = path.join(__dirname, "uploads");
 if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
@@ -158,8 +291,28 @@ const verifyAdminToken = (req, res, next) => {
         res.status(403).json({ message: "Invalid or Expired Token" });
     }
 };
-app.get("/api/health", (req, res) => {
-    res.json({ status: "ok", message: "Niva Aura Resin Art API is running" });
+app.get("/api/health", async (req, res) => {
+    const states = ["disconnected", "connected", "connecting", "disconnecting"];
+    const readyState = mongoose.connection.readyState;
+    let productsCount = null;
+    if (readyState === 1) {
+        try {
+            productsCount = await Product.countDocuments();
+        } catch (err) {
+            productsCount = null;
+        }
+    }
+    res.json({
+        status: "ok",
+        message: "Niva Aura Resin Art API is running",
+        database: {
+            connected: readyState === 1,
+            state: states[readyState] || "unknown",
+            name: mongoose.connection.name || null,
+            productsCount,
+            error: readyState === 1 ? null : dbLastError
+        }
+    });
 });
 
 app.post("/upload", (req, res) => {
@@ -546,42 +699,38 @@ app.post("/reset-password", async (req, res) => {
     });
 });
 app.post("/forgot-password", async (req, res) => {
+    try {
+        const { email } = req.body;
 
-    const { email } = req.body;
+        const user = await User.findOne({ email });
 
-    const user = await User.findOne({ email });
+        if (!user) {
+            return res.status(400).json({
+                message: "Email Not Found"
+            });
+        }
 
-    if (!user) {
+        const otp = Math.floor(100000 + Math.random() * 900000);
 
-        return res.status(400).json({
-            message: "Email Not Found"
+        otpStore[email] = otp;
+        console.log("Forgot Password OTP generated for:", email);
+
+        await transporter.sendMail({
+            from: process.env.EMAIL_USER,
+            to: email,
+            subject: "Password Reset OTP",
+            text: `Your OTP is ${otp}`
+        });
+
+        res.json({
+            message: "OTP Sent Successfully"
+        });
+    } catch (error) {
+        console.error("Forgot Password Error:", error.message);
+        res.status(500).json({
+            message: "Failed To Send OTP. Email service unavailable."
         });
     }
-
-    const otp =
-    Math.floor(
-        100000 + Math.random() * 900000
-    );
-
-    otpStore[email] = otp;
-    console.log("Forgot Password OTP for " + email + " is: " + otp);
-
-    await transporter.sendMail({
-
-        from: process.env.EMAIL_USER,
-
-        to: email,
-
-        subject: "Password Reset OTP",
-
-        text: `Your OTP is ${otp}`
-
-    });
-
-    res.json({
-        message: "OTP Sent Successfully"
-    });
-
 });
 
 app.get("/orders/:email", verifyUserToken, async (req,res)=>{
