@@ -192,13 +192,74 @@ const transporter = nodemailer.createTransport({
         pass: process.env.EMAIL_PASS
     }
 });
-if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+if (process.env.EMAIL_USER && process.env.EMAIL_PASS && !process.env.RESEND_API_KEY && !process.env.BREVO_API_KEY) {
     transporter.verify((error) => {
         if (error) {
             console.error("SMTP Error:", error.message);
         } else {
             console.log("SMTP Server Ready");
         }
+    });
+}
+
+function getEmailProvider() {
+    if (process.env.RESEND_API_KEY) return "resend";
+    if (process.env.BREVO_API_KEY) return "brevo";
+    if (process.env.EMAIL_USER && process.env.EMAIL_PASS) return "smtp";
+    return null;
+}
+
+async function sendEmail(to, subject, text) {
+    const provider = getEmailProvider();
+    if (!provider) {
+        throw new Error("Email service is not configured");
+    }
+
+    if (provider === "resend") {
+        const fromAddress = process.env.EMAIL_FROM || "Niva Aura Studio <onboarding@resend.dev>";
+        const resp = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${process.env.RESEND_API_KEY}`,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ from: fromAddress, to: [to], subject, text })
+        });
+        if (!resp.ok) {
+            const errData = await resp.json().catch(() => ({}));
+            throw new Error(errData.message || `Resend API error (${resp.status})`);
+        }
+        return;
+    }
+
+    if (provider === "brevo") {
+        const senderEmail = process.env.EMAIL_FROM || process.env.EMAIL_USER;
+        if (!senderEmail) throw new Error("EMAIL_FROM or EMAIL_USER is required for Brevo");
+        const resp = await fetch("https://api.brevo.com/v3/smtp/email", {
+            method: "POST",
+            headers: {
+                "api-key": process.env.BREVO_API_KEY,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                sender: { name: "Niva Aura Resin Studio", email: senderEmail },
+                to: [{ email: to }],
+                subject,
+                textContent: text
+            })
+        });
+        if (!resp.ok) {
+            const errData = await resp.json().catch(() => ({}));
+            throw new Error(errData.message || `Brevo API error (${resp.status})`);
+        }
+        return;
+    }
+
+    await transporter.sendMail({
+        from: process.env.EMAIL_USER,
+        to,
+        subject,
+        text
     });
 }
 let otpStore = {};
@@ -381,6 +442,7 @@ app.get("/api/health", async (req, res) => {
             productsCount = null;
         }
     }
+    const emailProvider = getEmailProvider();
     res.json({
         status: "ok",
         message: "Niva Aura Resin Art API is running",
@@ -390,6 +452,10 @@ app.get("/api/health", async (req, res) => {
             name: mongoose.connection.name || null,
             productsCount,
             error: readyState === 1 ? null : dbLastError
+        },
+        email: {
+            configured: !!emailProvider,
+            provider: emailProvider
         }
     });
 });
@@ -513,24 +579,25 @@ app.post("/send-otp", async (req, res) => {
             return res.status(400).json({ message: "Please enter a valid email address" });
         }
 
-        if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-            return res.status(503).json({ message: "Email service is not configured on the server" });
+        if (!getEmailProvider()) {
+            return res.status(503).json({
+                message: "Email OTP service is not configured on the server. Add RESEND_API_KEY, BREVO_API_KEY, or valid SMTP credentials."
+            });
         }
 
         const otp = Math.floor(100000 + Math.random() * 900000);
         otpStore[cleanEmail] = { code: otp, expiresAt: Date.now() + OTP_TTL_MS };
 
-        await transporter.sendMail({
-            from: process.env.EMAIL_USER,
-            to: cleanEmail,
-            subject: "Niva Aura Email Verification",
-            text: `Your Niva Aura verification OTP is ${otp}. It is valid for 10 minutes.`
-        });
+        await sendEmail(
+            cleanEmail,
+            "Niva Aura Email Verification",
+            `Your Niva Aura verification OTP is ${otp}. It is valid for 10 minutes.`
+        );
 
         res.json({ message: "OTP Sent Successfully" });
     } catch (error) {
         console.error("Send OTP Error:", error.message);
-        res.status(503).json({ message: "Failed to send OTP email. Please check SMTP configuration or try again." });
+        res.status(503).json({ message: "Failed to send OTP email: " + error.message });
     }
 });
 
@@ -753,24 +820,25 @@ app.post("/forgot-password", async (req, res) => {
             return res.status(400).json({ message: "Email Not Found" });
         }
 
-        if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-            return res.status(503).json({ message: "Email service is not configured on the server" });
+        if (!getEmailProvider()) {
+            return res.status(503).json({
+                message: "Email OTP service is not configured on the server. Add RESEND_API_KEY, BREVO_API_KEY, or valid SMTP credentials."
+            });
         }
 
         const otp = Math.floor(100000 + Math.random() * 900000);
         otpStore[cleanEmail] = { code: otp, expiresAt: Date.now() + OTP_TTL_MS };
 
-        await transporter.sendMail({
-            from: process.env.EMAIL_USER,
-            to: cleanEmail,
-            subject: "Password Reset OTP",
-            text: `Your Niva Aura password reset OTP is ${otp}. It is valid for 10 minutes.`
-        });
+        await sendEmail(
+            cleanEmail,
+            "Password Reset OTP",
+            `Your Niva Aura password reset OTP is ${otp}. It is valid for 10 minutes.`
+        );
 
         res.json({ message: "OTP Sent Successfully" });
     } catch (error) {
         console.error("Forgot Password Error:", error.message);
-        res.status(503).json({ message: "Failed To Send OTP. Email service unavailable." });
+        res.status(503).json({ message: "Failed to send OTP email: " + error.message });
     }
 });
 

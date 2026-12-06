@@ -90,7 +90,13 @@
                     localStorage.setItem("email", email.toLowerCase());
                     localStorage.setItem("userLoggedIn", "true");
 
-                    window.location.href = "account.html";
+                    const nextUrl = sessionStorage.getItem("redirectAfterLogin");
+                    if (nextUrl) {
+                        sessionStorage.removeItem("redirectAfterLogin");
+                        window.location.href = nextUrl;
+                    } else {
+                        window.location.href = "account.html";
+                    }
                     return;
                 } else {
                     errEl.textContent = data.message || "Invalid Email or Password";

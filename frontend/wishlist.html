@@ -120,18 +120,19 @@
             let html = "";
             wishlist.forEach((item, index) => {
                 let img = item.image || "images/resin_wall_clock.png";
+                let safeName = escapeHtml(item.name);
                 html += `
                     <div class="product-card">
                         <div class="product-image-box">
-                            <img src="${img}" alt="${item.name}">
+                            <img src="${escapeHtml(img)}" alt="${safeName}" onerror="this.src='images/resin_wall_clock.png'">
                         </div>
                         <div class="product-info">
-                            <h3 class="product-title">${item.name}</h3>
+                            <h3 class="product-title">${safeName}</h3>
                             <div class="product-bottom">
                                 <div class="product-price">&#8377;${Number(item.price).toLocaleString('en-IN')}</div>
                                 <div style="display:flex; gap:8px;">
-                                    <button class="btn-add-cart" onclick="quickAddToCartFromWishlist('${item.name}', ${item.price}, '${img}')">🛒 Add</button>
-                                    <button class="btn-icon" title="Remove" onclick="removeFromWishlist(${index})">🗑️</button>
+                                    <button type="button" class="btn-add-cart" onclick="quickAddToCartFromWishlist(${index})">🛒 Add</button>
+                                    <button type="button" class="btn-icon" title="Remove" aria-label="Remove ${safeName} from wishlist" onclick="removeFromWishlist(${index})">🗑️</button>
                                 </div>
                             </div>
                         </div>
@@ -149,11 +150,14 @@
             renderWishlist();
         }
 
-        function quickAddToCartFromWishlist(name, price, img) {
+        function quickAddToCartFromWishlist(index) {
+            let wishlist = JSON.parse(localStorage.getItem("wishlist")) || [];
+            const item = wishlist[index];
+            if (!item) return;
             addToCartItem({
-                product: name,
-                price: price,
-                image: img,
+                product: item.name,
+                price: Number(item.price) || 0,
+                image: item.image || "images/resin_wall_clock.png",
                 quantity: 1
             });
         }

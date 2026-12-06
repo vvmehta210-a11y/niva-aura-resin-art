@@ -425,44 +425,54 @@ function changeModalQty(delta) {
     input.value = current;
 }
 
+function isProductOutOfStock(product) {
+    if (!product) return false;
+    const stockCount = product.stock !== undefined ? Number(product.stock) : 3;
+    const status = String(product.stockStatus || "").toLowerCase();
+    return status.includes("out") || stockCount === 0;
+}
+
 // Buy Now Action handler
-function handleBuyNow(productId) {
-    if (!isUserAuthenticated()) {
-        alert("Please Sign Up or Login first to purchase this resin artwork.");
-        window.location.href = "login.html";
+function handleBuyNow(productId, qtyOverride) {
+    const product = findProductByKey(productId);
+    if (!product) return;
+    if (isProductOutOfStock(product)) {
+        showToast("Sorry, this item is currently out of stock.");
         return;
     }
 
-    const product = findProductByKey(productId);
-    if (!product) return;
-
+    const qty = Math.max(1, parseInt(qtyOverride, 10) || 1);
     addToCartItem({
         id: product.id,
         product: product.name,
         price: product.price,
         image: (product.images && product.images[0]) ? product.images[0] : "images/no-image.png",
-        quantity: 1
+        quantity: qty
     });
 
     localStorage.setItem("selectedProduct", product.name);
+    if (!isUserAuthenticated()) {
+        sessionStorage.setItem("redirectAfterLogin", "checkout.html");
+        alert("Added to cart! Please login or sign up to complete checkout.");
+        window.location.href = "login.html";
+        return;
+    }
     window.location.href = "checkout.html";
 }
 
 function addModalProductToCart() {
-    if (!isUserAuthenticated()) {
-        alert("Please Login or Sign Up first to add items to your cart.");
-        window.location.href = "login.html";
+    if (!activeModalProduct) return;
+    if (isProductOutOfStock(activeModalProduct)) {
+        showToast("Sorry, this item is currently out of stock.");
         return;
     }
+    const qty = Math.max(1, parseInt(document.getElementById("modalQtyInput")?.value || 1, 10));
 
-    if (!activeModalProduct) return;
-    const qty = parseInt(document.getElementById("modalQtyInput")?.value || 1);
-    
     addToCartItem({
         id: activeModalProduct.id,
         product: activeModalProduct.name,
         price: activeModalProduct.price,
-        image: activeModalProduct.images[0],
+        image: (activeModalProduct.images && activeModalProduct.images[0]) ? activeModalProduct.images[0] : "images/no-image.png",
         quantity: qty
     });
 
@@ -470,25 +480,18 @@ function addModalProductToCart() {
 }
 
 function buyModalProductNow() {
-    if (!isUserAuthenticated()) {
-        alert("Please Login or Sign Up first to buy this item.");
-        window.location.href = "login.html";
-        return;
-    }
-
     if (!activeModalProduct) return;
-    handleBuyNow(activeModalProduct.id);
+    const qty = Math.max(1, parseInt(document.getElementById("modalQtyInput")?.value || 1, 10));
+    handleBuyNow(activeModalProduct.id, qty);
 }
 
 function quickAddToCart(productId) {
-    if (!isUserAuthenticated()) {
-        alert("Please Login or Sign Up first to add items to your cart.");
-        window.location.href = "login.html";
-        return;
-    }
-
     const product = findProductByKey(productId);
     if (!product) return;
+    if (isProductOutOfStock(product)) {
+        showToast("Sorry, this item is currently out of stock.");
+        return;
+    }
 
     addToCartItem({
         id: product.id,
@@ -535,12 +538,6 @@ function addToWishlistById(productId) {
 }
 
 function addToWishlist(name, image, price) {
-    if (!isUserAuthenticated()) {
-        alert("Please Login or Sign Up first to save items to your wishlist.");
-        window.location.href = "login.html";
-        return;
-    }
-
     let wishlist = JSON.parse(localStorage.getItem("wishlist")) || [];
     if (!wishlist.some(w => w.name === name)) {
         wishlist.push({ name, image, price });
