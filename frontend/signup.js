@@ -8,7 +8,7 @@ function checkPassword(){
     document.getElementById("passwordMessage");
 
     const strongPassword =
-    /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
+    /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
     if(password==""){
 
@@ -58,11 +58,20 @@ async function sendOTP() {
     }
 
     const otpBtn = document.querySelector(".otp-btn");
+    const statusEl = document.getElementById("otpStatus");
+    const showStatus = (msg, isErr) => {
+        if (statusEl) {
+            statusEl.style.display = "block";
+            statusEl.style.color = isErr ? "#DC2626" : "#15803D";
+            statusEl.innerText = msg;
+        }
+    };
     const originalBtnText = otpBtn ? otpBtn.innerText : "";
     if (otpBtn) {
         otpBtn.disabled = true;
         otpBtn.innerText = "Sending OTP...";
     }
+    if (statusEl) statusEl.style.display = "none";
 
     try {
         const response = await fetch("/send-otp", {
@@ -74,10 +83,13 @@ async function sendOTP() {
         const data = await response.json().catch(() => ({}));
 
         if (!response.ok) {
-            alert(data.message || "Failed to send OTP.");
+            const errMsg = data.message || "Failed to send OTP.";
+            showStatus(errMsg, true);
+            alert(errMsg);
             return;
         }
 
+        showStatus(data.message || "OTP Sent Successfully! Check your inbox.", false);
         alert(data.message || "OTP Sent Successfully");
 
         // Start countdown timer (60 seconds)
@@ -108,6 +120,7 @@ async function sendOTP() {
     } catch (error) {
 
         console.error("Fetch Error:", error);
+        showStatus("Cannot connect to backend server.", true);
         alert("Cannot connect to backend server.");
 
     } finally {
@@ -136,7 +149,7 @@ async function verifyOTP(){
         return;
     }
 
-    const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
+    const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
     if (!strongPassword.test(password)) {
         alert("Password must contain:\n\nMinimum 8 characters\nUppercase Letter\nLowercase Letter\nNumber\nSpecial Character");
         return;
@@ -207,7 +220,7 @@ async function createAccount(){
     // Strong Password
 
     const strongPassword =
-    /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
+    /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
     if(!strongPassword.test(password)){
 
