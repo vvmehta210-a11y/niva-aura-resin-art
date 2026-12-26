@@ -3,13 +3,16 @@ if (!globalThis.crypto) {
     globalThis.crypto = crypto;
 }
 const path = require("path");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+const fs = require("fs");
+const envPath = path.join(__dirname, ".env");
+if (!process.env.VERCEL && fs.existsSync(envPath)) {
+    require("dotenv").config({ path: envPath });
+}
 const nodemailer = require("nodemailer");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
-const fs = require("fs");
 const multer = require("multer");
 const Review = require("./models/Review");
 const mongoose = require("mongoose");
@@ -23,6 +26,7 @@ const app = express();
 app.set("trust proxy", 1);
 const Contact = require("./models/Contact");
 const Product = require("./models/Product");
+const Otp = require("./models/Otp");
 const DEFAULT_SEED_PRODUCTS = [
     {
         name: "Ocean Wave Resin Wall Clock",
@@ -139,14 +143,28 @@ const dns = require("dns");
 dns.setDefaultResultOrder("ipv4first");
 
 let dbLastError = null;
-async function connectDatabase() {
+const IS_SERVERLESS_OR_PROD = Boolean(process.env.VERCEL || process.env.NODE_ENV === "production");
+
+if (!global.__nivaMongoCache) {
+    global.__nivaMongoCache = { promise: null, seeded: false };
+}
+
+async function ensureDbConnected() {
+    if (mongoose.connection.readyState === 1) {
+        return true;
+    }
+
+    if (global.__nivaMongoCache.promise) {
+        return global.__nivaMongoCache.promise;
+    }
+
     const primaryUri = process.env.MONGO_URI;
     const localUri = process.env.LOCAL_MONGO_URI || "mongodb://127.0.0.1:27017/nivaaura";
 
-    if (!primaryUri && process.env.NODE_ENV === "production") {
+    if (!primaryUri && IS_SERVERLESS_OR_PROD) {
         dbLastError = "MONGO_URI environment variable is not set";
         console.error("Database Error:", dbLastError);
-        return;
+        return false;
     }
 
     const tryConnect = async (uri, timeoutMs) => {
@@ -156,29 +174,47 @@ async function connectDatabase() {
         });
     };
 
-    try {
-        await tryConnect(primaryUri || localUri, 5000);
-        dbLastError = null;
-        console.log("MongoDB Connected:", mongoose.connection.name);
-        await seedDefaultProducts();
-    } catch (err) {
-        dbLastError = err.message;
-        console.error("Primary MongoDB Connection Error:", err.message);
-        if (process.env.NODE_ENV !== "production" && primaryUri && primaryUri !== localUri) {
-            try {
-                console.warn("Attempting local MongoDB fallback at mongodb://127.0.0.1:27017/nivaaura ...");
-                await tryConnect(localUri, 3000);
-                dbLastError = null;
-                console.log("MongoDB Connected (local):", mongoose.connection.name);
+    global.__nivaMongoCache.promise = (async () => {
+        try {
+            await tryConnect(primaryUri || localUri, 8000);
+            dbLastError = null;
+            console.log("MongoDB Connected:", mongoose.connection.name);
+            if (!global.__nivaMongoCache.seeded) {
+                global.__nivaMongoCache.seeded = true;
                 await seedDefaultProducts();
-            } catch (localErr) {
-                dbLastError = `${err.message}; local fallback failed: ${localErr.message}`;
-                console.error("Local MongoDB Connection Error:", localErr.message);
             }
+            return true;
+        } catch (err) {
+            dbLastError = err.message;
+            console.error("Primary MongoDB Connection Error:", err.message);
+            if (!IS_SERVERLESS_OR_PROD && primaryUri && primaryUri !== localUri) {
+                try {
+                    console.warn("Attempting local MongoDB fallback at mongodb://127.0.0.1:27017/nivaaura ...");
+                    await tryConnect(localUri, 3000);
+                    dbLastError = null;
+                    console.log("MongoDB Connected (local):", mongoose.connection.name);
+                    if (!global.__nivaMongoCache.seeded) {
+                        global.__nivaMongoCache.seeded = true;
+                        await seedDefaultProducts();
+                    }
+                    return true;
+                } catch (localErr) {
+                    dbLastError = `${err.message}; local fallback failed: ${localErr.message}`;
+                    console.error("Local MongoDB Connection Error:", localErr.message);
+                }
+            }
+            return false;
+        } finally {
+            global.__nivaMongoCache.promise = null;
         }
-    }
+    })();
+
+    return global.__nivaMongoCache.promise;
 }
-connectDatabase();
+
+if (!process.env.VERCEL && require.main === module) {
+    ensureDbConnected();
+}
 
 const transporter = nodemailer.createTransport({
     host: "smtp.gmail.com",
@@ -262,8 +298,6 @@ async function sendEmail(to, subject, text) {
         text
     });
 }
-let otpStore = {};
-
 const RUNTIME_FALLBACK_JWT_SECRET = crypto.randomBytes(32).toString("hex");
 if (!process.env.JWT_SECRET) {
     console.warn("WARNING: JWT_SECRET is not set; using ephemeral runtime secret.");
@@ -293,50 +327,85 @@ function escapeRegex(str) {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function verifyOtpEntry(emailKey, otp) {
-    const entry = otpStore[emailKey];
+async function saveOtpEntry(emailKey, code) {
+    const expiresAt = new Date(Date.now() + OTP_TTL_MS);
+    await Otp.findOneAndUpdate(
+        { email: emailKey },
+        { code: String(code), expiresAt },
+        { upsert: true, returnDocument: "after" }
+    );
+}
+
+async function verifyOtpEntry(emailKey, otp) {
+    const entry = await Otp.findOne({ email: emailKey });
     if (!entry) return false;
-    if (Date.now() > entry.expiresAt) {
-        delete otpStore[emailKey];
+    if (Date.now() > new Date(entry.expiresAt).getTime()) {
+        await Otp.deleteOne({ _id: entry._id });
         return false;
     }
     if (String(entry.code) !== String(otp).trim()) return false;
-    delete otpStore[emailKey];
+    await Otp.deleteOne({ _id: entry._id });
     return true;
 }
+
+const allowedOrigins = (process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+
 app.use(helmet({
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false
 }));
 app.use(cors({
-    origin: process.env.FRONTEND_URL || "*",
-    methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
+    origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.length === 0) return callback(null, true);
+        try {
+            const hostname = new URL(origin).hostname;
+            if (allowedOrigins.includes(origin) || /\.vercel\.app$/i.test(hostname)) {
+                return callback(null, true);
+            }
+        } catch (_) {}
+        return callback(new Error("Not allowed by CORS"));
+    },
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     credentials: true
 }));
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({ limit: "4mb" }));
+
+const IS_VERCEL = Boolean(process.env.VERCEL);
 const uploadDir = path.join("/tmp", "uploads");
-if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir, { recursive: true });
+if (!IS_VERCEL) {
+    try {
+        if (!fs.existsSync(uploadDir)) {
+            fs.mkdirSync(uploadDir, { recursive: true });
+        }
+        app.use("/uploads", express.static(uploadDir));
+    } catch (e) {
+        console.warn("Could not initialize local /tmp/uploads:", e.message);
+    }
 }
-app.use("/uploads", express.static(uploadDir));
 
 // Serve frontend static files BEFORE API rate limiter so browsing pages never triggers 429
 const frontendDir = path.join(__dirname, "../frontend");
-app.use(express.static(frontendDir));
-
-// Serve index.html for root route
-app.get("/", (req, res) => {
-    res.sendFile(path.join(frontendDir, "index.html"));
-});
+if (!IS_VERCEL && fs.existsSync(frontendDir)) {
+    app.use(express.static(frontendDir));
+    app.get("/", (req, res) => {
+        res.sendFile(path.join(frontendDir, "index.html"));
+    });
+}
 
 app.use(rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 500,
+    validate: { trustProxy: false, xForwardedForHeader: false },
     message: { message: "Too many requests, please try again later." }
 }));
 
-function requireDb(req, res, next) {
-    if (mongoose.connection.readyState !== 1) {
+async function requireDb(req, res, next) {
+    const connected = await ensureDbConnected();
+    if (!connected || mongoose.connection.readyState !== 1) {
         return res.status(503).json({
             message: "Database connection unavailable. Please check MongoDB configuration."
         });
@@ -345,28 +414,30 @@ function requireDb(req, res, next) {
 }
 
 app.use([
-    "/products", "/signup", "/login", "/order", "/orders", "/users",
+    "/products", "/signup", "/login", "/send-otp", "/verify-otp",
+    "/forgot-password", "/reset-password", "/order", "/orders", "/users",
     "/login-history", "/review", "/reviews", "/contact", "/add-product",
     "/delete-product", "/admin/orders", "/admin/order", "/admin/product",
     "/admin/delivery-boys", "/delivery-boy", "/delivery", "/order-track"
 ], requireDb);
-const storage = multer.diskStorage({
 
-    destination: function (req, file, cb) {
-        cb(null, uploadDir);
-    },
-
-    filename: function (req, file, cb) {
-        cb(
-            null,
-            Date.now() + path.extname(file.originalname)
-        );
-    }
-});
+const storage = IS_VERCEL
+    ? multer.memoryStorage()
+    : multer.diskStorage({
+        destination: function (req, file, cb) {
+            if (!fs.existsSync(uploadDir)) {
+                fs.mkdirSync(uploadDir, { recursive: true });
+            }
+            cb(null, uploadDir);
+        },
+        filename: function (req, file, cb) {
+            cb(null, Date.now() + path.extname(file.originalname));
+        }
+    });
 
 const upload = multer({
     storage: storage,
-    limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB limit
+    limits: { fileSize: 3 * 1024 * 1024 }, // 3 MB limit (safe under Vercel 4.5 MB payload cap)
     fileFilter: function (req, file, cb) {
         const filetypes = /jpeg|jpg|png|gif|webp/;
         const mimetype = filetypes.test(file.mimetype);
@@ -433,6 +504,7 @@ const verifyAdminToken = (req, res, next) => {
     }
 };
 app.get("/api/health", async (req, res) => {
+    await ensureDbConnected();
     const states = ["disconnected", "connected", "connecting", "disconnecting"];
     const readyState = mongoose.connection.readyState;
     let productsCount = null;
@@ -447,6 +519,7 @@ app.get("/api/health", async (req, res) => {
     res.json({
         status: "ok",
         message: "Niva Aura Resin Art API is running",
+        platform: IS_VERCEL ? "vercel" : "node",
         database: {
             connected: readyState === 1,
             state: states[readyState] || "unknown",
@@ -461,7 +534,7 @@ app.get("/api/health", async (req, res) => {
     });
 });
 
-app.post("/upload", (req, res) => {
+app.post("/upload", verifyAdminToken, (req, res) => {
     upload.single("image")(req, res, function (err) {
         if (err instanceof multer.MulterError) {
             return res.status(400).json({ message: err.message });
@@ -471,9 +544,19 @@ app.post("/upload", (req, res) => {
         if (!req.file) {
             return res.status(400).json({ message: "No image uploaded" });
         }
+        if (IS_VERCEL && req.file.buffer) {
+            const dataUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`;
+            return res.json({
+                message: "Image processed in serverless memory (ephemeral). Store dataUrl in MongoDB or configure external object storage (Vercel Blob / Cloudinary) for persistent files.",
+                filename: Date.now() + path.extname(req.file.originalname),
+                persistent: false,
+                dataUrl
+            });
+        }
         res.json({
-            message: "Image uploaded successfully",
-            filename: req.file.filename
+            message: "Image uploaded successfully (local temporary storage)",
+            filename: req.file.filename,
+            persistent: false
         });
     });
 });
@@ -587,7 +670,7 @@ app.post("/send-otp", async (req, res) => {
         }
 
         const otp = Math.floor(100000 + Math.random() * 900000);
-        otpStore[cleanEmail] = { code: otp, expiresAt: Date.now() + OTP_TTL_MS };
+        await saveOtpEntry(cleanEmail, otp);
 
         await sendEmail(
             cleanEmail,
@@ -602,24 +685,29 @@ app.post("/send-otp", async (req, res) => {
     }
 });
 
-app.post("/verify-otp", (req, res) => {
-    const { email, otp } = req.body || {};
-    const cleanEmail = normalizeEmail(email);
+app.post("/verify-otp", async (req, res) => {
+    try {
+        const { email, otp } = req.body || {};
+        const cleanEmail = normalizeEmail(email);
 
-    if (!isValidEmail(cleanEmail) || !isNonEmptyString(String(otp || "")) || !verifyOtpEntry(cleanEmail, otp)) {
-        return res.status(400).json({ message: "Invalid or Expired OTP" });
+        if (!isValidEmail(cleanEmail) || !isNonEmptyString(String(otp || "")) || !(await verifyOtpEntry(cleanEmail, otp))) {
+            return res.status(400).json({ message: "Invalid or Expired OTP" });
+        }
+
+        const resetToken = jwt.sign(
+            { email: cleanEmail, type: "password-reset" },
+            getJwtSecret(),
+            { expiresIn: "10m" }
+        );
+
+        res.json({
+            message: "OTP Verified Successfully",
+            resetToken
+        });
+    } catch (error) {
+        console.error("Verify OTP Error:", error.message);
+        res.status(500).json({ message: "Failed to verify OTP" });
     }
-
-    const resetToken = jwt.sign(
-        { email: cleanEmail, type: "password-reset" },
-        getJwtSecret(),
-        { expiresIn: "10m" }
-    );
-
-    res.json({
-        message: "OTP Verified Successfully",
-        resetToken
-    });
 });
 
 app.get("/users", verifyAdminToken, async (req, res) => {
@@ -784,7 +872,7 @@ app.post("/reset-password", async (req, res) => {
                 return res.status(400).json({ message: "Invalid or Expired Reset Token" });
             }
         } else {
-            if (!isValidEmail(targetEmail) || !isNonEmptyString(String(otp || "")) || !verifyOtpEntry(targetEmail, otp)) {
+            if (!isValidEmail(targetEmail) || !isNonEmptyString(String(otp || "")) || !(await verifyOtpEntry(targetEmail, otp))) {
                 return res.status(400).json({ message: "Invalid or Expired OTP" });
             }
         }
@@ -828,7 +916,7 @@ app.post("/forgot-password", async (req, res) => {
         }
 
         const otp = Math.floor(100000 + Math.random() * 900000);
-        otpStore[cleanEmail] = { code: otp, expiresAt: Date.now() + OTP_TTL_MS };
+        await saveOtpEntry(cleanEmail, otp);
 
         await sendEmail(
             cleanEmail,
@@ -1274,6 +1362,7 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 if (require.main === module) {
+    ensureDbConnected();
     app.listen(PORT, () => {
         console.log(
             `Server running on port ${PORT}`
@@ -1281,4 +1370,5 @@ if (require.main === module) {
     });
 }
 
+app.ensureDbConnected = ensureDbConnected;
 module.exports = app;

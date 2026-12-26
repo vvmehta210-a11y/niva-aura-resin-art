@@ -1,0 +1,38 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "outputDirectory": "frontend",
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "backend/**"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/upload", "destination": "/api/index.js" },
+    { "source": "/signup", "destination": "/api/index.js" },
+    { "source": "/login", "destination": "/api/index.js" },
+    { "source": "/send-otp", "destination": "/api/index.js" },
+    { "source": "/verify-otp", "destination": "/api/index.js" },
+    { "source": "/forgot-password", "destination": "/api/index.js" },
+    { "source": "/reset-password", "destination": "/api/index.js" },
+    { "source": "/users", "destination": "/api/index.js" },
+    { "source": "/order", "destination": "/api/index.js" },
+    { "source": "/orders/(.*)", "destination": "/api/index.js" },
+    { "source": "/order-track/(.*)", "destination": "/api/index.js" },
+    { "source": "/validate-coupon", "destination": "/api/index.js" },
+    { "source": "/coupons", "destination": "/api/index.js" },
+    { "source": "/razorpay/(.*)", "destination": "/api/index.js" },
+    { "source": "/login-history", "destination": "/api/index.js" },
+    { "source": "/review", "destination": "/api/index.js" },
+    { "source": "/reviews", "destination": "/api/index.js" },
+    { "source": "/reviews/(.*)", "destination": "/api/index.js" },
+    { "source": "/contact", "destination": "/api/index.js" },
+    { "source": "/add-product", "destination": "/api/index.js" },
+    { "source": "/products", "destination": "/api/index.js" },
+    { "source": "/delete-product/(.*)", "destination": "/api/index.js" },
+    { "source": "/admin/(.*)", "destination": "/api/index.js" },
+    { "source": "/delivery-boy/(.*)", "destination": "/api/index.js" },
+    { "source": "/delivery/(.*)", "destination": "/api/index.js" }
+  ]
+}

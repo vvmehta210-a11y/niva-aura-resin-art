@@ -912,11 +912,16 @@
             };
 
             if (fileInput && fileInput.files && fileInput.files[0]) {
+                const file = fileInput.files[0];
+                if (file.size > 2.5 * 1024 * 1024) {
+                    alert("Please choose an image smaller than 2.5 MB (or paste an image URL) for serverless upload compatibility.");
+                    return;
+                }
                 const reader = new FileReader();
                 reader.onload = function (e) {
                     processProductSave(e.target.result);
                 };
-                reader.readAsDataURL(fileInput.files[0]);
+                reader.readAsDataURL(file);
             } else {
                 await processProductSave(imageUrl || "images/resin_wall_clock.png");
             }
