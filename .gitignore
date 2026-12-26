@@ -197,3 +197,6 @@ aws-credentials*
 # VSCode workspace settings (optional to track)
 .vscode/
 
+# Vercel local CLI/build directory
+.vercel/
+
